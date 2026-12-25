@@ -184,48 +184,21 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-md flex flex-col items-center gap-6">
+    <div className="min-h-screen flex items-center justify-center p-4 py-6">
+      <div className="w-full max-w-xl flex flex-col items-center gap-4">
         {/* Game Logo */}
-        <header className="flex flex-col items-center text-center select-none">
-          <div className="h-16 w-16 rounded-2xl border border-fuchsia-400/50 bg-gradient-to-br from-amber-500/20 via-fuchsia-600/25 to-cyan-500/25 backdrop-blur-md flex items-center justify-center shadow-[0_0_32px_rgba(217,70,239,0.35)]">
-            <svg
-              viewBox="0 0 48 48"
-              className="h-10 w-10"
-              fill="none"
-              aria-hidden="true"
-            >
-              <polygon
-                points="24,4 42,14 42,34 24,44 6,34 6,14"
-                stroke="url(#roLogoGrad)"
-                strokeWidth="3"
-                fill="rgba(15,23,42,0.75)"
-              />
-              <polygon
-                points="24,11 35,17.5 35,30.5 24,37 13,30.5 13,17.5"
-                stroke="#38f6ff"
-                strokeWidth="1.5"
-                fill="rgba(217,70,239,0.18)"
-              />
-              <circle cx="24" cy="24" r="3.5" fill="#fde047" />
-              <circle cx="18" cy="19" r="2" fill="#e879f9" />
-              <circle cx="30" cy="29" r="2" fill="#38f6ff" />
-              <defs>
-                <linearGradient id="roLogoGrad" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#fcd34d" />
-                  <stop offset="0.5" stopColor="#e879f9" />
-                  <stop offset="1" stopColor="#38f6ff" />
-                </linearGradient>
-              </defs>
-            </svg>
-          </div>
-          <h1 className="mt-3 text-3xl sm:text-4xl font-black tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300 drop-shadow-[0_2px_18px_rgba(217,70,239,0.35)]">
-            {GAME_TITLE}
-          </h1>
+        <header className="relative w-full flex flex-col items-center text-center select-none">
+          <h1 className="sr-only">{GAME_TITLE}</h1>
+          <img
+            src="/assets/logo.jpg"
+            alt={GAME_TITLE}
+            draggable={false}
+            className="w-full max-w-[520px] h-auto object-contain mix-blend-lighten pointer-events-none"
+          />
         </header>
 
         {/* Login Card */}
-        <section className="w-full rounded-2xl border border-slate-700/70 bg-slate-950/85 backdrop-blur-md p-6 sm:p-7 shadow-2xl">
+        <section className="w-full max-w-md rounded-2xl border border-slate-700/70 bg-slate-950/85 backdrop-blur-md p-6 sm:p-7 shadow-2xl">
           {kickedReason && (
             <div
               role="alert"

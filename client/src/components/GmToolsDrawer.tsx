@@ -7,11 +7,11 @@ import {
   JOBS,
   JOB_IDS,
   MAPS,
-  MAP_IDS,
   MONSTERS,
   MONSTER_IDS,
   MUTATIONS,
   MUTATION_TYPES,
+  OVERWORLD_MAP_IDS,
 } from '@game/shared';
 import type { FieldEventId, ItemId, JobId, MapId, MonsterId, MutationType } from '@game/shared';
 
@@ -253,7 +253,7 @@ export function GmToolsDrawer({
           </button>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
-          {MAP_IDS.map((mapId) => (
+          {OVERWORLD_MAP_IDS.map((mapId) => (
             <button
               key={mapId}
               type="button"

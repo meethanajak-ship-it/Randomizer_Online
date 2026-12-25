@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ITEMS, JOBS, MONSTERS, QUESTS, SKILLS, STAT_KEYS } from '@game/shared';
+import { ITEMS, JOBS, JOB_IDS, MONSTERS, QUESTS, SKILLS, STAT_KEYS } from '@game/shared';
 import type { JobId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
@@ -113,7 +113,29 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
         soundEngine.play('levelUp');
         const newDef = JOBS[res.data.job];
         setFeedback(
-          `🌟 เปลี่ยนอาชีพเป็น ${newDef.name} (${newDef.nameTh}) สำเร็จ! โหลดสกิลอาชีพใหม่ลงช่อง 1–9 พร้อมรับ +10 Status / +5 Skill Points แล้ว!`,
+          `🌟 เปลี่ยนอาชีพเป็น ${newDef.name} (${newDef.nameTh}) สำเร็จ! โหลดสกิลอาชีพใหม่ลงช่อง 1–9 พร้อมรับโบนัสแล้ว!`,
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGmSwitchJob = async (targetJob: JobId): Promise<void> => {
+    if (busy || !selfState.isGm || targetJob === selfState.job) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await requestWithAck<SelfState>((ack) =>
+        socket.emit('job:advance', { targetJob }, ack),
+      );
+      if (!res.ok) {
+        setFeedback(res.error);
+      } else {
+        soundEngine.play('levelUp');
+        const newDef = JOBS[res.data.job];
+        setFeedback(
+          `👑 [GM] เปลี่ยนอาชีพทันทีเป็น ${newDef.name} (${newDef.nameTh}) พร้อมโหลดสกิลช่อง 1–9 แล้ว!`,
         );
       }
     } finally {
@@ -158,6 +180,60 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
         {feedback && (
           <div className="mt-3 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-semibold text-emerald-200">
             {feedback}
+          </div>
+        )}
+
+        {/* GM Instant Free Class Selector (All 18 Multiverse Classes — Zero Restrictions!) */}
+        {selfState.isGm && (
+          <div className="mt-4 rounded-2xl border-2 border-amber-400/70 bg-gradient-to-br from-amber-950/35 via-slate-900/90 to-fuchsia-950/30 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                  👑 สิทธิ์ GM: เลือกเปลี่ยนอาชีพได้ทันทีทุกคลาส (18 อาชีพ)
+                </div>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  คลิกอาชีพใดก็ได้เพื่อสลับทันทีโดยไม่ติดเงื่อนไข Base LV / Job LV / เควส / Gold (โหลดสกิลช่อง 1–9 อัตโนมัติ)
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {JOB_IDS.map((jid) => {
+                const def = JOBS[jid];
+                const active = jid === selfState.job;
+                return (
+                  <button
+                    key={jid}
+                    type="button"
+                    disabled={busy || active}
+                    onClick={() => void handleGmSwitchJob(jid)}
+                    className={`rounded-xl border p-2 text-left transition flex items-center gap-2 ${
+                      active
+                        ? 'border-amber-400 bg-amber-500/25 cursor-default'
+                        : 'border-slate-700/80 bg-slate-950/80 hover:border-cyan-400 hover:bg-slate-900 cursor-pointer disabled:opacity-45'
+                    }`}
+                  >
+                    <div
+                      className="rounded-lg p-1 border border-white/10 shrink-0"
+                      style={{ backgroundColor: `${def.palette.primary}30` }}
+                    >
+                      <PixelAvatar job={jid} size={34} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        <span className="rounded bg-slate-800 px-1 text-[9px] font-black text-cyan-300 shrink-0">
+                          {jid === 'drifter' ? 'เริ่ม' : `C${def.tier}`}
+                        </span>
+                        <span className="text-[11px] font-black text-white truncate">
+                          {def.name}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-amber-200/90 truncate">{def.nameTh}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -307,7 +383,7 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
         ) : (
           <div className="mt-4">
             <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2">
-              เส้นทางวิวัฒนาการคลาส (RO × MapleStory Path)
+              เส้นทางวิวัฒนาการคลาส (Chaos Multiverse Path)
             </div>
             <div
               className={`grid grid-cols-1 gap-3 ${

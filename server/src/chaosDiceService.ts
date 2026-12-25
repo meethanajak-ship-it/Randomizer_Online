@@ -255,11 +255,59 @@ export class ChaosDiceService {
     now: number,
   ): AckResult<SelfState> {
     const currentDef = JOBS[player.job];
+    const targetDef = JOBS[targetJobId];
+
+    // GM Instant Class Switch: bypasses level, quest, Gold, and linear branch restrictions
+    if (player.isGm) {
+      if (player.job === targetJobId) {
+        return { ok: false, error: `คุณกำลังเล่นอาชีพ ${targetDef.nameTh} อยู่แล้ว` };
+      }
+
+      const prevFamily = currentDef.family;
+      player.job = targetJobId;
+
+      if (prevFamily !== targetDef.family) {
+        let refundedPoints = 0;
+        for (const [nodeKey, level] of Object.entries(player.skillLevels)) {
+          if (typeof level === 'number' && isSkillTreeNodeId(nodeKey)) {
+            refundedPoints += Math.max(0, level - SKILL_TREE_NODES[nodeKey].baseLevel);
+          }
+        }
+        player.skillLevels = {};
+        player.skillPoints += refundedPoints;
+
+        for (const item of player.inventory) {
+          if (!item.equipped) continue;
+          const eff = ITEMS[item.itemId].effect;
+          if (eff.type === 'equip' && !canJobEquip(targetJobId, eff.jobs)) {
+            item.equipped = false;
+          }
+        }
+      }
+
+      player.hotbar = targetDef.defaultHotbar;
+      player.skillCooldowns = {};
+      ctx.recomputeDerived(player);
+      player.hp = player.derived.maxHp;
+      player.sp = player.derived.maxSp;
+
+      ctx.callbacks.onLevelUp?.(ctx.mapId, {
+        characterId: player.characterId,
+        kind: 'job',
+        level: player.jobLevel,
+        x: player.x,
+        z: player.z,
+      });
+      ctx.callbacks.onSaveCharacter?.(ctx.toPersistPayload(player), 'job_advance');
+      const state = ctx.toSelfState(player);
+      ctx.callbacks.onSelfUpdate?.(player.socketId, state);
+      return { ok: true, data: state };
+    }
+
     if (!currentDef.advancesTo.includes(targetJobId)) {
       return { ok: false, error: 'ไม่สามารถเปลี่ยนไปยังอาชีพนี้จากคลาสปัจจุบันได้' };
     }
 
-    const targetDef = JOBS[targetJobId];
     const req = targetDef.advanceReq;
     if (!req) {
       return { ok: false, error: 'ไม่พบเงื่อนไขการเปลี่ยนอาชีพเป้าหมาย' };

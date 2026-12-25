@@ -312,7 +312,7 @@ export class MonsterManager {
         }
         if (monster.respawnAt !== null && now >= monster.respawnAt) {
           populateFreshMonster(monster, bounds, rng, now);
-          if (def.tier === 'miniboss') {
+          if (def.tier === 'miniboss' || def.tier === 'boss') {
             handlers.onMiniBossSpawn(monster);
           }
         }
@@ -372,9 +372,9 @@ export class MonsterManager {
           monster.facing = vx < 0 ? -1 : 1;
         }
 
-        // Phase 7: Mini-Boss AoE Telegraph ("Oni Calamity Slam")
+        // Phase 7+: Mini-Boss & World Boss AoE Telegraph with per-boss themed skill name & radius
         if (
-          def.tier === 'miniboss' &&
+          (def.tier === 'miniboss' || def.tier === 'boss') &&
           now >= monster.nextAoeAt &&
           dist <= def.aggroRange + 2
         ) {
@@ -382,11 +382,11 @@ export class MonsterManager {
           const telegraph: WorldTelegraph = {
             id: telegraphId,
             casterId: monster.id,
-            skillName: BOSS_AOE_SKILL_NAME,
-            skillNameTh: BOSS_AOE_SKILL_NAME_TH,
+            skillName: def.aoeSkillName ?? BOSS_AOE_SKILL_NAME,
+            skillNameTh: def.aoeSkillNameTh ?? BOSS_AOE_SKILL_NAME_TH,
             x: Math.round(clamp(target.x, bounds.minX + 1, bounds.maxX - 1) * 100) / 100,
             z: Math.round(clamp(target.z, bounds.minZ + 1, bounds.maxZ - 1) * 100) / 100,
-            radius: BOSS_AOE_RADIUS,
+            radius: def.aoeRadius ?? BOSS_AOE_RADIUS,
             startedAt: now,
             detonatesAt: now + BOSS_AOE_TELEGRAPH_MS,
           };

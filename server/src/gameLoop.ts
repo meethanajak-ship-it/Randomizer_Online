@@ -659,10 +659,16 @@ export class GameLoop {
     }
     const monDef = MONSTERS[monsterId];
     const label = mutation === 'none' ? monDef.name : `${MUTATIONS[mutation].name} ${monDef.name}`;
-    if (monDef.tier === 'miniboss') {
+    if (monDef.tier === 'boss') {
       this.announce(
         'boss_spawn',
-        `👑 [GM Event] บอส ${label} ปรากฏตัวใน ${MAPS[this.mapId].name}!`,
+        `🔥 [GM WORLD BOSS] เวิลด์บอส ${label} ปรากฏตัวใน ${MAPS[this.mapId].name}!`,
+        now,
+      );
+    } else if (monDef.tier === 'miniboss') {
+      this.announce(
+        'boss_spawn',
+        `👑 [GM Event] มินิบอส ${label} ปรากฏตัวใน ${MAPS[this.mapId].name}!`,
         now,
       );
     }
@@ -1013,9 +1019,10 @@ export class GameLoop {
         },
         onMiniBossSpawn: (boss) => {
           const bossDef = MONSTERS[boss.monsterId];
+          const prefix = bossDef.tier === 'boss' ? '🔥 [WORLD BOSS] เวิลด์บอส' : '👑 มินิบอส';
           this.announce(
             'boss_spawn',
-            `👑 บอส ${bossDef.name} ปรากฏตัวใน ${MAPS[this.mapId].name} แล้ว!`,
+            `${prefix} ${bossDef.name} (${bossDef.nameTh ?? bossDef.name}) ปรากฏตัวใน ${MAPS[this.mapId].name} แล้ว!`,
             now,
           );
         },

@@ -1067,7 +1067,9 @@ export function GameWorldScreen({
         {monstersMeta.map((monster) => {
           const def = MONSTERS[monster.monsterId];
           const mHpPct = Math.min(100, Math.round((monster.hp / Math.max(1, monster.maxHp)) * 100));
-          const isBoss = def.tier === 'miniboss';
+          const isWorldBoss = def.tier === 'boss';
+          const isMiniBoss = def.tier === 'miniboss';
+          const isBoss = isWorldBoss || isMiniBoss;
           const isTargeted = monster.id === selectedMonsterId;
           return (
             <div
@@ -1080,6 +1082,16 @@ export function GameWorldScreen({
               className="absolute top-0 left-0 flex-col items-center gap-0.5 will-change-transform"
             >
               <div className="flex items-center gap-1 whitespace-nowrap">
+                {isWorldBoss && (
+                  <span className="rounded bg-gradient-to-r from-rose-600 to-amber-500 px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider text-white shadow">
+                    🔥 WORLD BOSS
+                  </span>
+                )}
+                {isMiniBoss && (
+                  <span className="rounded bg-amber-400/90 px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider text-slate-950 shadow">
+                    👑 MINI-BOSS
+                  </span>
+                )}
                 {monster.mutation !== 'none' && (
                   <span
                     className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider shadow ${
@@ -1099,20 +1111,26 @@ export function GameWorldScreen({
                 className={`rounded px-1.5 py-0.2 text-[10px] font-bold whitespace-nowrap shadow ${
                   isTargeted
                     ? 'bg-rose-950/90 text-rose-200 border border-rose-400/70'
-                    : isBoss
-                      ? 'bg-amber-950/85 text-amber-200 border border-amber-400/50'
-                      : 'bg-slate-950/75 text-slate-200'
+                    : isWorldBoss
+                      ? 'bg-gradient-to-r from-rose-950/95 to-fuchsia-950/95 text-amber-200 border border-rose-400/80'
+                      : isMiniBoss
+                        ? 'bg-amber-950/85 text-amber-200 border border-amber-400/50'
+                        : 'bg-slate-950/75 text-slate-200'
                 }`}
               >
-                {isBoss ? '👑 ' : ''}
+                {isWorldBoss ? '🔥 ' : isMiniBoss ? '👑 ' : ''}
                 {def.name} <span className="text-slate-400">LV.{def.level}</span>
               </div>
               <div
-                className={`${isBoss ? 'w-24 h-2' : 'w-14 h-1.5'} rounded-full bg-slate-950/90 overflow-hidden border border-black/60`}
+                className={`${isWorldBoss ? 'w-28 h-2.5' : isMiniBoss ? 'w-24 h-2' : 'w-14 h-1.5'} rounded-full bg-slate-950/90 overflow-hidden border border-black/60`}
               >
                 <div
                   className={`h-full transition-all duration-100 ${
-                    isBoss ? 'bg-amber-400' : 'bg-rose-500'
+                    isWorldBoss
+                      ? 'bg-gradient-to-r from-rose-500 via-fuchsia-500 to-amber-400'
+                      : isBoss
+                        ? 'bg-amber-400'
+                        : 'bg-rose-500'
                   }`}
                   style={{ width: `${mHpPct}%` }}
                 />

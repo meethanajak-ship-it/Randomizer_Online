@@ -187,11 +187,15 @@ export function GmToolsDrawer({
             onChange={(e) => setSelectedMonster(e.target.value as MonsterId)}
             className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-white"
           >
-            {MONSTER_IDS.map((id) => (
-              <option key={id} value={id}>
-                {MONSTERS[id].name}
-              </option>
-            ))}
+            {MONSTER_IDS.map((id) => {
+              const m = MONSTERS[id];
+              const tag = m.tier === 'boss' ? '🔥' : m.tier === 'miniboss' ? '👑' : '👾';
+              return (
+                <option key={id} value={id}>
+                  {tag} {m.name} (LV.{m.level})
+                </option>
+              );
+            })}
           </select>
           <select
             value={selectedMutation}

@@ -9,6 +9,7 @@ import {
   DEFAULT_MAP_ID,
   INTERPOLATION_DELAY_MS,
   ITEMS,
+  MONSTERS,
   MUTATIONS,
   NPCS,
   NPC_IDS,
@@ -731,13 +732,15 @@ export class EntityRenderer {
     mesh.position.set(monster.x, height / 2, monster.z);
     this.scene.add(mesh);
 
+    const monDef = MONSTERS[monster.monsterId];
+    const isWorldBoss = monDef.tier === 'boss';
     let auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
-    if (isMutated) {
+    if (isMutated || isWorldBoss) {
       const auraMat = new THREE.MeshBasicMaterial({
-        color: mutDef.tint,
+        color: isMutated ? mutDef.tint : '#f43f5e',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.72,
+        opacity: isWorldBoss ? 0.85 : 0.72,
         depthWrite: false,
       });
       auraRing = new THREE.Mesh(this.sharedAuraGeo, auraMat);

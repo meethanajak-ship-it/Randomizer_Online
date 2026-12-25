@@ -45,7 +45,23 @@ export const JOB_IDS = [
 ] as const;
 export type JobId = (typeof JOB_IDS)[number];
 
-export const MONSTER_IDS = ['pixel_slime', 'mecha_wolf', 'oni_overlord'] as const;
+export const MONSTER_IDS = [
+  // Normal monsters (6 — covering Retro, Fantasy, Cyberpunk, Sci-Fi, Samurai)
+  'pixel_slime',
+  'goblin_mage',
+  'neon_drone',
+  'mecha_wolf',
+  'ronin_ghost',
+  'glitch_mimic',
+  // Mini-Bosses (3 — Samurai, Cyberpunk, Sci-Fi)
+  'oni_overlord',
+  'cyber_valkyrie',
+  'star_golem',
+  // World Bosses (3 — Fantasy, Samurai x Sci-Fi, Retro x Multiverse)
+  'elder_dragon',
+  'shogun_mecha',
+  'chaos_emperor',
+] as const;
 export type MonsterId = (typeof MONSTER_IDS)[number];
 
 export const SKILL_IDS = [
@@ -408,7 +424,7 @@ export interface JobDef {
   palette: { primary: string; secondary: string; accent: string };
 }
 
-export type MonsterTier = 'passive' | 'aggressive' | 'miniboss';
+export type MonsterTier = 'passive' | 'aggressive' | 'miniboss' | 'boss';
 
 export interface DropEntry {
   itemId: ItemId;
@@ -442,6 +458,8 @@ export interface MapDef {
 export interface MonsterDef {
   id: MonsterId;
   name: string;
+  nameTh?: string;
+  theme?: string;
   tier: MonsterTier;
   level: number;
   maxHp: number;
@@ -462,6 +480,10 @@ export interface MonsterDef {
   goldMax: number;
   drops: readonly DropEntry[];
   respawnMs: number;
+  /** Optional themed AoE Telegraph skill for Mini-Bosses and World Bosses. */
+  aoeSkillName?: string;
+  aoeSkillNameTh?: string;
+  aoeRadius?: number;
   /** World-space billboard height before mutation scaling. */
   size: number;
   palette: { primary: string; secondary: string; accent: string };

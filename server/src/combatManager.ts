@@ -101,10 +101,16 @@ export class CombatManager {
         }
       }
 
-      if (def.tier === 'miniboss') {
+      if (def.tier === 'boss') {
         ctx.announce(
           'boss_defeat',
-          `🏆 ${attacker.name} ปราบบอส ${def.name} ลงได้สำเร็จ!`,
+          `🔥 [WORLD BOSS DEFEATED] ${attacker.name} โค่นเวิลด์บอส ${def.name} (${def.nameTh ?? def.name}) ลงได้สำเร็จ!`,
+          now,
+        );
+      } else if (def.tier === 'miniboss') {
+        ctx.announce(
+          'boss_defeat',
+          `🏆 ${attacker.name} ปราบมินิบอส ${def.name} (${def.nameTh ?? def.name}) ลงได้สำเร็จ!`,
           now,
         );
       }

@@ -152,40 +152,68 @@ export function HudOverlay({
           />
         )}
 
-        {selectedMonster && (
-          <div className="pointer-events-auto w-80 rounded-xl border border-rose-500/50 bg-slate-950/85 backdrop-blur-md px-3.5 py-2 shadow-xl">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-black text-white truncate">
-                  {MONSTERS[selectedMonster.monsterId].name}
+        {selectedMonster && (() => {
+          const monDef = MONSTERS[selectedMonster.monsterId];
+          const isWorldBoss = monDef.tier === 'boss';
+          const isMiniBoss = monDef.tier === 'miniboss';
+          return (
+            <div
+              className={`pointer-events-auto w-80 rounded-xl border bg-slate-950/85 backdrop-blur-md px-3.5 py-2 shadow-xl ${
+                isWorldBoss
+                  ? 'border-rose-400/80 shadow-[0_0_24px_rgba(244,63,94,0.35)]'
+                  : isMiniBoss
+                    ? 'border-amber-400/70'
+                    : 'border-rose-500/50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {isWorldBoss && (
+                    <span className="rounded bg-rose-600 px-1.5 py-0.2 text-[9px] font-black text-white shrink-0">
+                      BOSS
+                    </span>
+                  )}
+                  {isMiniBoss && (
+                    <span className="rounded bg-amber-400 px-1.5 py-0.2 text-[9px] font-black text-slate-950 shrink-0">
+                      MINI
+                    </span>
+                  )}
+                  <span className="font-black text-white truncate">{monDef.name}</span>
+                  <span className="text-[10px] text-slate-400 shrink-0">LV.{monDef.level}</span>
+                  {monDef.theme && (
+                    <span className="rounded bg-slate-800 px-1 py-0.2 text-[9px] text-cyan-300 shrink-0">
+                      {monDef.theme}
+                    </span>
+                  )}
+                  {selectedMonster.mutation !== 'none' && (
+                    <span
+                      className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase shrink-0 ${
+                        MUTATION_BADGE_CLASS[selectedMonster.mutation]
+                      }`}
+                    >
+                      {MUTATIONS[selectedMonster.mutation].name}
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono text-[11px] font-bold text-rose-200 shrink-0">
+                  {selectedMonster.hp.toLocaleString()} / {selectedMonster.maxHp.toLocaleString()}
                 </span>
-                <span className="text-[10px] text-slate-400">
-                  LV.{MONSTERS[selectedMonster.monsterId].level}
-                </span>
-                {selectedMonster.mutation !== 'none' && (
-                  <span
-                    className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase ${
-                      MUTATION_BADGE_CLASS[selectedMonster.mutation]
-                    }`}
-                  >
-                    {MUTATIONS[selectedMonster.mutation].name}
-                  </span>
-                )}
               </div>
-              <span className="font-mono text-[11px] font-bold text-rose-200 shrink-0">
-                {selectedMonster.hp} / {selectedMonster.maxHp}
-              </span>
+              <div className="mt-1.5 h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    isWorldBoss
+                      ? 'bg-gradient-to-r from-rose-600 via-fuchsia-500 to-amber-400'
+                      : 'bg-gradient-to-r from-rose-600 to-amber-400'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, Math.round((selectedMonster.hp / Math.max(1, selectedMonster.maxHp)) * 100))}%`,
+                  }}
+                />
+              </div>
             </div>
-            <div className="mt-1.5 h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-100"
-                style={{
-                  width: `${Math.min(100, Math.round((selectedMonster.hp / Math.max(1, selectedMonster.maxHp)) * 100))}%`,
-                }}
-              />
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Map-Wide Boss / Server-Wide Legendary Announcement Banner */}

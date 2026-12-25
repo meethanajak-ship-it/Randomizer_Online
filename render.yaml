@@ -21,3 +21,5 @@ services:
         sync: false
       - key: GM_USER_IDS
         value: ""
+      - key: GM_EMAILS
+        value: "mee.thanajak@gmail.com"

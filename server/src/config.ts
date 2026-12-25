@@ -16,6 +16,7 @@ export interface ServerConfig {
   readonly supabaseUrl: string;
   readonly supabaseServiceRoleKey: string;
   readonly gmUserIds: ReadonlySet<string>;
+  readonly gmEmails: ReadonlySet<string>;
 }
 
 function parseGmUserIds(raw: string | undefined): ReadonlySet<string> {
@@ -64,5 +65,6 @@ export function loadConfig(): ServerConfig {
     supabaseUrl: normalizeSupabaseUrl(readRequiredEnv('SUPABASE_URL')),
     supabaseServiceRoleKey: readRequiredEnv('SUPABASE_SERVICE_ROLE_KEY'),
     gmUserIds: parseGmUserIds(process.env['GM_USER_IDS']),
+    gmEmails: parseGmUserIds(process.env['GM_EMAILS']),
   };
 }

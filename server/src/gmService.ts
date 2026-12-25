@@ -62,9 +62,13 @@ export interface GmCommandResult {
 export async function loadAccountAccess(
   admin: SupabaseAdmin,
   userId: string,
+  email: string | null,
   gmUserIds: ReadonlySet<string>,
+  gmEmails: ReadonlySet<string>,
 ): Promise<AccountAccess> {
-  const envGm = gmUserIds.has(userId.toLowerCase());
+  const envGm =
+    gmUserIds.has(userId.toLowerCase()) ||
+    (email !== null && gmEmails.has(email.trim().toLowerCase()));
   const { data, error } = await admin
     .from('account_roles')
     .select('role, is_banned, ban_reason')

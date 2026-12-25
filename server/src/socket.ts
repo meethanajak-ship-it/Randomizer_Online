@@ -123,7 +123,13 @@ export function attachSocketServer(
           next(new Error('AUTH_INVALID_TOKEN'));
           return;
         }
-        const access = await loadAccountAccess(admin, verified.userId, config.gmUserIds);
+        const access = await loadAccountAccess(
+          admin,
+          verified.userId,
+          verified.email,
+          config.gmUserIds,
+          config.gmEmails,
+        );
         if (access.isBanned) {
           next(new Error('AUTH_ACCOUNT_BANNED'));
           return;

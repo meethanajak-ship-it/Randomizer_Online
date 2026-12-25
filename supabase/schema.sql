@@ -64,7 +64,7 @@ create table if not exists public.characters (
   -- Quest progress & claim state, owned by the server.
   quest_progress jsonb  not null default '{}'::jsonb check (jsonb_typeof(quest_progress) = 'object'),
 
-  map_id         text not null default 'rift_nexus_01',
+  map_id         text not null default 'starter_town_00',
   pos_x          real not null default 0,
   pos_z          real not null default 0,
 

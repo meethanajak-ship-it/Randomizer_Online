@@ -123,8 +123,23 @@ export const QUEST_IDS = [
 ] as const;
 export type QuestId = (typeof QUEST_IDS)[number];
 
-export const NPC_IDS = ['npc_rift_merchant'] as const;
+export const NPC_IDS = [
+  'npc_potion_alchemist',
+  'npc_weapon_dealer',
+  'npc_armor_tailor',
+  'npc_blacksmith',
+  'npc_quest_guild',
+  'npc_rift_merchant',
+] as const;
 export type NpcId = (typeof NPC_IDS)[number];
+
+export type NpcRole =
+  | 'potion_shop'
+  | 'weapon_shop'
+  | 'armor_shop'
+  | 'blacksmith'
+  | 'quest_master'
+  | 'general_shop';
 
 export const MUTATION_TYPES = ['none', 'golden', 'giant', 'berserk', 'chaos'] as const;
 export type MutationType = (typeof MUTATION_TYPES)[number];
@@ -170,10 +185,15 @@ export type AffixId = (typeof AFFIX_IDS)[number];
 export const STAT_KEYS = ['str', 'agi', 'vit', 'int', 'dex', 'luk'] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
-export const MAP_IDS = ['rift_nexus_01', 'cyber_shrine_02'] as const;
+export const MAP_IDS = ['starter_town_00', 'rift_nexus_01', 'cyber_shrine_02'] as const;
 export type MapId = (typeof MAP_IDS)[number];
 
-export const WARP_PORTAL_IDS = ['portal_nexus_to_shrine', 'portal_shrine_to_nexus'] as const;
+export const WARP_PORTAL_IDS = [
+  'portal_town_to_nexus',
+  'portal_nexus_to_town',
+  'portal_nexus_to_shrine',
+  'portal_shrine_to_nexus',
+] as const;
 export type WarpPortalId = (typeof WARP_PORTAL_IDS)[number];
 
 export const SKILL_TREE_NODE_IDS = [
@@ -410,6 +430,9 @@ export interface SpawnZone {
 export interface MapDef {
   id: MapId;
   name: string;
+  nameTh?: string;
+  /** Safe town zone where monsters can never spawn, enter, or attack. */
+  safeZone?: boolean;
   /** Inclusive walkable bounds on the ground plane. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   playerSpawn: Vec2;
@@ -534,10 +557,14 @@ export interface NpcDef {
   id: NpcId;
   name: string;
   nameTh: string;
+  role: NpcRole;
+  description: string;
   mapId: MapId;
   x: number;
   z: number;
   shopItems: readonly ItemId[];
+  canUpgrade?: boolean;
+  palette: { primary: string; secondary: string; accent: string };
 }
 
 export interface WarpPortalDef {

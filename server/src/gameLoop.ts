@@ -642,6 +642,9 @@ export class GameLoop {
     origin: Vec2,
     now: number = Date.now(),
   ): AckResult<{ id: string; label: string }> {
+    if (MAPS[this.mapId].safeZone) {
+      return { ok: false, error: '🛡️ เขตเมืองปลอดภัย! มอนสเตอร์ไม่สามารถเข้ามาหรือถูกเสกในเมืองได้เด็ดขาด' };
+    }
     const spawned = this.monsterManager.spawnAdminMonster(
       this.monsters,
       this.mapId,
@@ -961,8 +964,9 @@ export class GameLoop {
 
       if (now - player.lastRegenAt >= REGEN_INTERVAL_MS) {
         player.lastRegenAt = now;
-        const hpGain = Math.max(2, Math.floor(player.derived.maxHp * 0.025 * regenMult));
-        const spGain = Math.max(2, Math.floor(player.derived.maxSp * 0.04 * regenMult));
+        const safeZoneBoost = MAPS[this.mapId].safeZone ? 3 : 1;
+        const hpGain = Math.max(2, Math.floor(player.derived.maxHp * 0.025 * regenMult * safeZoneBoost));
+        const spGain = Math.max(2, Math.floor(player.derived.maxSp * 0.04 * regenMult * safeZoneBoost));
         const prevHp = player.hp;
         const prevSp = player.sp;
         player.hp = Math.min(player.derived.maxHp, player.hp + hpGain);

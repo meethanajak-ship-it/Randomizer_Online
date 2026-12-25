@@ -51,6 +51,12 @@ export class QuestService {
   }
 
   acceptQuest(ctx: WorldContext, player: WorldPlayer, questId: QuestId): AckResult<SelfState> {
+    if (ctx.mapId !== 'starter_town_00') {
+      return {
+        ok: false,
+        error: 'กรุณากลับเข้าเมืองเริ่มต้น (Rift Haven) เพื่อรับเควสกับ Guild Master Sora!',
+      };
+    }
     const def = QUESTS[questId];
     const current = player.questProgress[questId];
     if (current?.status === 'active') {
@@ -136,6 +142,12 @@ export class QuestService {
     player: WorldPlayer,
     questId: QuestId,
   ): AckResult<SelfState> {
+    if (ctx.mapId !== 'starter_town_00') {
+      return {
+        ok: false,
+        error: 'กรุณากลับเข้าเมืองเริ่มต้น (Rift Haven) เพื่อส่งเควสและรับรางวัลกับ Guild Master Sora!',
+      };
+    }
     const def = QUESTS[questId];
     const entry = player.questProgress[questId];
     if (!entry || entry.status !== 'active') {

@@ -133,13 +133,24 @@ export function HudOverlay({
 
   return (
     <>
-      {/* Top-Center: Chaos Field Shift Banner + Target Frame */}
+      {/* Top-Center: Safe Zone Banner OR Chaos Field Shift Banner + Target Frame */}
       <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-md px-4">
-        <FieldEventBanner
-          fieldState={fieldState}
-          approxServerNow={approxServerNow}
-          announcement={shiftAnnouncement}
-        />
+        {map.safeZone ? (
+          <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md px-4 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)]">
+            <div className="text-xs font-black text-emerald-300 tracking-wide">
+              🛡️ {map.nameTh ?? map.name} — เขตเมืองปลอดภัย (Safe Zone)
+            </div>
+            <div className="text-[10px] text-slate-300 mt-0.5">
+              ห้ามมอนสเตอร์เข้า • ฟื้นฟู HP/SP ไว 3× • เดินออกประตูทิศเหนือไปล่ามอนสเตอร์นอกเมือง
+            </div>
+          </div>
+        ) : (
+          <FieldEventBanner
+            fieldState={fieldState}
+            approxServerNow={approxServerNow}
+            announcement={shiftAnnouncement}
+          />
+        )}
 
         {selectedMonster && (
           <div className="pointer-events-auto w-80 rounded-xl border border-rose-500/50 bg-slate-950/85 backdrop-blur-md px-3.5 py-2 shadow-xl">
@@ -390,8 +401,16 @@ export function HudOverlay({
               {GAME_TITLE}
             </div>
             <div className="text-[11px] text-slate-300">
-              {map.name} • <span className="text-emerald-300">{onlineInMap} ออนไลน์</span> •{' '}
-              <span className="text-rose-300">{monsterCount} มอน</span>
+              {map.name} • <span className="text-emerald-300">{onlineInMap} ออนไลน์</span>
+              {map.safeZone ? (
+                <>
+                  {' '}• <span className="text-emerald-300 font-bold">🛡️ Safe Zone</span>
+                </>
+              ) : (
+                <>
+                  {' '}• <span className="text-rose-300">{monsterCount} มอน</span>
+                </>
+              )}
             </div>
           </div>
 

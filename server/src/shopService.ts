@@ -1,12 +1,13 @@
 /**
- * ShopService (Phase 6): server-authoritative NPC Rift Merchant trading
- * (buy potions/gear, sell items, sell all junk) and equipment upgrading (+1..+10)
- * with proximity validation, immediate Auto-Save, and +10 map announcements.
+ * ShopService: server-authoritative multi-NPC trading (potion shop, weapon shop,
+ * armor shop, blacksmith, and field outpost merchant) with proximity validation,
+ * immediate Auto-Save, and +10 map announcements.
  */
 import {
   ITEMS,
   MAX_UPGRADE_LEVEL,
   NPCS,
+  NPC_IDS,
   NPC_INTERACT_RANGE,
   distance2D,
   rollUpgrade,
@@ -15,19 +16,48 @@ import {
 import type {
   AckResult,
   ItemId,
+  NpcDef,
   SelfState,
   SellJunkResult,
   UpgradeResult,
 } from '@game/shared';
 import type { WorldContext, WorldPlayer } from './worldTypes.js';
 
-const MERCHANT_INTERACT_TOLERANCE = 1.5;
+const MERCHANT_INTERACT_TOLERANCE = 0.5;
 
 export class ShopService {
-  private isNearMerchant(ctx: WorldContext, player: WorldPlayer): boolean {
-    const npc = NPCS.npc_rift_merchant;
-    if (npc.mapId !== ctx.mapId) return false;
-    return distance2D(player, npc) <= NPC_INTERACT_RANGE + MERCHANT_INTERACT_TOLERANCE;
+  private getNearbyNpcs(ctx: WorldContext, player: WorldPlayer): NpcDef[] {
+    const maxDist = NPC_INTERACT_RANGE + MERCHANT_INTERACT_TOLERANCE;
+    const found: NpcDef[] = [];
+    for (const id of NPC_IDS) {
+      const npc = NPCS[id];
+      if (npc.mapId !== ctx.mapId) continue;
+      if (distance2D(player, npc) <= maxDist) {
+        found.push(npc);
+      }
+    }
+    return found;
+  }
+
+  private isNearAnyShopNpc(ctx: WorldContext, player: WorldPlayer): boolean {
+    return this.getNearbyNpcs(ctx, player).some((npc) => npc.role !== 'quest_master');
+  }
+
+  private findNearbySellerForItem(
+    ctx: WorldContext,
+    player: WorldPlayer,
+    itemId: ItemId,
+  ): NpcDef | null {
+    for (const npc of this.getNearbyNpcs(ctx, player)) {
+      if (npc.role !== 'quest_master' && npc.shopItems.includes(itemId)) {
+        return npc;
+      }
+    }
+    return null;
+  }
+
+  private isNearBlacksmith(ctx: WorldContext, player: WorldPlayer): boolean {
+    return this.getNearbyNpcs(ctx, player).some((npc) => npc.canUpgrade === true);
   }
 
   buyItem(
@@ -39,17 +69,20 @@ export class ShopService {
     if (player.state === 'dead') {
       return { ok: false, error: 'ไม่สามารถซื้อของขณะหมดสติได้' };
     }
-    if (!this.isNearMerchant(ctx, player)) {
-      return { ok: false, error: 'กรุณาเดินเข้าใกล้พ่อค้าข้ามมิติ (Rift Merchant) ก่อน' };
+    if (!this.isNearAnyShopNpc(ctx, player)) {
+      return { ok: false, error: 'กรุณาเดินเข้าใกล้ NPC ร้านค้าในเมืองก่อน' };
     }
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
       return { ok: false, error: 'จำนวนที่ต้องการซื้อไม่ถูกต้อง' };
     }
 
-    const npc = NPCS.npc_rift_merchant;
+    const seller = this.findNearbySellerForItem(ctx, player, itemId);
     const def = ITEMS[itemId];
-    if (!npc.shopItems.includes(itemId) || def.buyPrice === null) {
-      return { ok: false, error: 'ร้านค้าไม่ได้จำหน่ายไอเทมนี้' };
+    if (!seller || def.buyPrice === null) {
+      return {
+        ok: false,
+        error: 'NPC ร้านนี้ไม่ได้จำหน่ายไอเทมนี้ กรุณาไปที่ร้านขายยา/อาวุธ/เกราะที่ตรงประเภท',
+      };
     }
 
     if (!def.stackable && quantity > 1) {
@@ -99,8 +132,8 @@ export class ShopService {
     if (player.state === 'dead') {
       return { ok: false, error: 'ไม่สามารถขายของขณะหมดสติได้' };
     }
-    if (!this.isNearMerchant(ctx, player)) {
-      return { ok: false, error: 'กรุณาเดินเข้าใกล้พ่อค้าข้ามมิติ (Rift Merchant) ก่อน' };
+    if (!this.isNearAnyShopNpc(ctx, player)) {
+      return { ok: false, error: 'กรุณาเดินเข้าใกล้ NPC ร้านค้าในเมืองก่อน' };
     }
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
       return { ok: false, error: 'จำนวนที่ต้องการขายไม่ถูกต้อง' };
@@ -134,8 +167,8 @@ export class ShopService {
     if (player.state === 'dead') {
       return { ok: false, error: 'ไม่สามารถขายของขณะหมดสติได้' };
     }
-    if (!this.isNearMerchant(ctx, player)) {
-      return { ok: false, error: 'กรุณาเดินเข้าใกล้พ่อค้าข้ามมิติ (Rift Merchant) ก่อน' };
+    if (!this.isNearAnyShopNpc(ctx, player)) {
+      return { ok: false, error: 'กรุณาเดินเข้าใกล้ NPC ร้านค้าในเมืองก่อน' };
     }
 
     let soldCount = 0;
@@ -177,8 +210,11 @@ export class ShopService {
     if (player.state === 'dead') {
       return { ok: false, error: 'ไม่สามารถตีบวกขณะหมดสติได้' };
     }
-    if (!this.isNearMerchant(ctx, player)) {
-      return { ok: false, error: 'กรุณาเดินเข้าใกล้พ่อค้าข้ามมิติ (Rift Merchant) ก่อน' };
+    if (!this.isNearBlacksmith(ctx, player)) {
+      return {
+        ok: false,
+        error: 'กรุณาเดินเข้าใกล้ช่างตีบวก (Blacksmith Vulcan) ในเมืองเริ่มต้นก่อน',
+      };
     }
 
     const entry = player.inventory.find((item) => item.itemId === itemId && item.quantity > 0);

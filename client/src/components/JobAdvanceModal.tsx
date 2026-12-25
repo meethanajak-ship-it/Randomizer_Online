@@ -29,6 +29,7 @@ function buildLinearChain(jobId: JobId): JobId[] {
 export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalProps) {
   const currentJobDef = JOBS[selfState.job];
   const isNoviceBranch = selfState.job === 'drifter';
+  const inStarterTown = selfState.mapId === 'starter_town_00';
   const branchOptions = currentJobDef.advancesTo;
 
   const [selectedTarget, setSelectedTarget] = useState<JobId | null>(
@@ -218,11 +219,19 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
                 ) : reqQuestReadyToClaim ? (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={!inStarterTown || busy}
                     onClick={() => void handleClaimJobQuest()}
-                    className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2 text-xs font-black text-slate-950 shadow hover:brightness-110 cursor-pointer animate-pulse"
+                    className={`rounded-xl px-4 py-2 text-xs font-black shadow transition ${
+                      inStarterTown
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 hover:brightness-110 cursor-pointer animate-pulse'
+                        : 'border border-amber-400/40 bg-slate-900 text-amber-300/80 cursor-not-allowed'
+                    }`}
                   >
-                    {busy ? 'กำลังส่ง...' : '🎁 ส่งเควสเปลี่ยนอาชีพ!'}
+                    {!inStarterTown
+                      ? '🏘️ กลับเมืองส่งเควส'
+                      : busy
+                        ? 'กำลังส่ง...'
+                        : '🎁 ส่งเควสเปลี่ยนอาชีพ!'}
                   </button>
                 ) : reqQuestStatus === 'active' ? (
                   <span className="inline-block rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200">
@@ -231,19 +240,21 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
                 ) : (
                   <button
                     type="button"
-                    disabled={!baseOk || !jobOk || busy}
+                    disabled={!inStarterTown || !baseOk || !jobOk || busy}
                     onClick={() => void handleAcceptJobQuest()}
                     className={`rounded-xl px-4 py-2 text-xs font-black transition ${
-                      baseOk && jobOk
+                      inStarterTown && baseOk && jobOk
                         ? 'bg-gradient-to-r from-amber-400 via-fuchsia-500 to-cyan-500 text-slate-950 shadow hover:brightness-110 cursor-pointer'
                         : 'border border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    {baseOk && jobOk
-                      ? busy
-                        ? 'กำลังรับ...'
-                        : '📜 รับเควสเปลี่ยนอาชีพ!'
-                      : '🔒 ต้องถึง LV.10 & Job 10'}
+                    {!inStarterTown
+                      ? '🏘️ รับในเมืองเริ่มต้น'
+                      : baseOk && jobOk
+                        ? busy
+                          ? 'กำลังรับ...'
+                          : '📜 รับเควสเปลี่ยนอาชีพ!'
+                        : '🔒 ต้องถึง LV.10 & Job 10'}
                   </button>
                 )}
               </div>

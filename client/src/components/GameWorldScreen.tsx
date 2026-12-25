@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAT_BUBBLE_DURATION_MS,
   ITEMS,
+  MAPS,
   MONSTERS,
   MUTATIONS,
   NPCS,
@@ -180,7 +181,7 @@ export function GameWorldScreen({
     () => selfState.pendingAffix !== null,
   );
   const [inventoryOpen, setInventoryOpen] = useState<boolean>(false);
-  const [shopOpen, setShopOpen] = useState<boolean>(false);
+  const [activeShopNpcId, setActiveShopNpcId] = useState<NpcId | null>(null);
   const [skillTreeOpen, setSkillTreeOpen] = useState<boolean>(false);
   const [questOpen, setQuestOpen] = useState<boolean>(false);
   const [jobAdvanceOpen, setJobAdvanceOpen] = useState<boolean>(false);
@@ -313,14 +314,22 @@ export function GameWorldScreen({
         onInteractNpc: (npcId: NpcId) => {
           pressedKeysRef.current.clear();
           lastSentDirRef.current = { dx: 0, dz: 0 };
+          const npc = NPCS[npcId];
           if (engine.getNearbyNpcId() === npcId) {
             soundEngine.play('pickup');
             setStatusModalOpen(false);
             setInventoryOpen(false);
-            setShopOpen(true);
+            setSkillTreeOpen(false);
+            setJobAdvanceOpen(false);
+            if (npc.role === 'quest_master') {
+              setActiveShopNpcId(null);
+              setQuestOpen(true);
+            } else {
+              setQuestOpen(false);
+              setActiveShopNpcId(npcId);
+            }
           } else {
-            const npc = NPCS[npcId];
-            socket.emit('move:to', { x: npc.x + 1.6, z: npc.z + 1.6 });
+            socket.emit('move:to', { x: npc.x, z: npc.z + 2.0 });
             setNotice(`กำลังเดินไปหา ${npc.nameTh} — กด F หรือคลิกอีกครั้งเมื่อเข้าใกล้`);
           }
         },
@@ -498,8 +507,13 @@ export function GameWorldScreen({
         lastMapIdRef.current = snapshot.mapId;
         soundEngine.play('warp');
         setSelectedMonsterId(null);
-        setShopOpen(false);
-        setNotice(`🌀 วาร์ปเข้าสู่แผนที่ ${snapshot.mapId === 'cyber_shrine_02' ? 'Cyber Sakura Shrine (ศาลเจ้าซากุระไซเบอร์)' : 'Rift Nexus'} แล้ว!`);
+        setActiveShopNpcId(null);
+        const destMap = MAPS[snapshot.mapId];
+        setNotice(
+          destMap.safeZone
+            ? `🛡️ เข้าสู่ ${destMap.name} (${destMap.nameTh ?? 'เขตเมืองปลอดภัย'}) — มอนสเตอร์ไม่สามารถเข้ามาในเมืองได้!`
+            : `🌀 วาร์ปเข้าสู่ ${destMap.name} (${destMap.nameTh ?? 'พื้นที่นอกเมือง'}) แล้ว!`,
+        );
       }
       engineRef.current?.pushSnapshot(snapshot);
       setOnlineInMap(snapshot.players.length);
@@ -778,7 +792,7 @@ export function GameWorldScreen({
         event.preventDefault();
         stopKeyboardMovement();
         setInventoryOpen(false);
-        setShopOpen(false);
+        setActiveShopNpcId(null);
         setSkillTreeOpen(false);
         setQuestOpen(false);
         setJobAdvanceOpen(false);
@@ -791,7 +805,7 @@ export function GameWorldScreen({
         stopKeyboardMovement();
         setStatusModalOpen(false);
         setInventoryOpen(false);
-        setShopOpen(false);
+        setActiveShopNpcId(null);
         setQuestOpen(false);
         setJobAdvanceOpen(false);
         setSkillTreeOpen((prev) => !prev);
@@ -803,7 +817,7 @@ export function GameWorldScreen({
         stopKeyboardMovement();
         setStatusModalOpen(false);
         setInventoryOpen(false);
-        setShopOpen(false);
+        setActiveShopNpcId(null);
         setSkillTreeOpen(false);
         setQuestOpen(false);
         setJobAdvanceOpen((prev) => !prev);
@@ -815,7 +829,7 @@ export function GameWorldScreen({
         stopKeyboardMovement();
         setStatusModalOpen(false);
         setInventoryOpen(false);
-        setShopOpen(false);
+        setActiveShopNpcId(null);
         setSkillTreeOpen(false);
         setJobAdvanceOpen(false);
         setQuestOpen((prev) => !prev);
@@ -826,7 +840,7 @@ export function GameWorldScreen({
         event.preventDefault();
         stopKeyboardMovement();
         setStatusModalOpen(false);
-        setShopOpen(false);
+        setActiveShopNpcId(null);
         setSkillTreeOpen(false);
         setQuestOpen(false);
         setJobAdvanceOpen(false);
@@ -842,8 +856,8 @@ export function GameWorldScreen({
 
       if (event.code === 'KeyF') {
         event.preventDefault();
-        if (shopOpen) {
-          setShopOpen(false);
+        if (activeShopNpcId !== null) {
+          setActiveShopNpcId(null);
           return;
         }
         const nearNpc = engineRef.current?.getNearbyNpcId();
@@ -853,7 +867,13 @@ export function GameWorldScreen({
           setStatusModalOpen(false);
           setInventoryOpen(false);
           setSkillTreeOpen(false);
-          setShopOpen(true);
+          setJobAdvanceOpen(false);
+          if (NPCS[nearNpc].role === 'quest_master') {
+            setQuestOpen(true);
+          } else {
+            setQuestOpen(false);
+            setActiveShopNpcId(nearNpc);
+          }
           return;
         }
         const nearPortal = engineRef.current?.getNearbyPortalId();
@@ -866,7 +886,7 @@ export function GameWorldScreen({
           });
           return;
         }
-        setNotice('กรุณาเดินเข้าใกล้พ่อค้าข้ามมิติ หรือประตูวาร์ปก่อนกด F');
+        setNotice('กรุณาเดินเข้าใกล้ NPC ร้านค้า/กิลด์เควส หรือประตูวาร์ปก่อนกด F');
         return;
       }
 
@@ -874,14 +894,14 @@ export function GameWorldScreen({
         if (
           statusModalOpen ||
           inventoryOpen ||
-          shopOpen ||
+          activeShopNpcId !== null ||
           skillTreeOpen ||
           questOpen ||
           jobAdvanceOpen
         ) {
           setStatusModalOpen(false);
           setInventoryOpen(false);
-          setShopOpen(false);
+          setActiveShopNpcId(null);
           setSkillTreeOpen(false);
           setQuestOpen(false);
           setJobAdvanceOpen(false);
@@ -896,7 +916,7 @@ export function GameWorldScreen({
       if (
         statusModalOpen ||
         inventoryOpen ||
-        shopOpen ||
+        activeShopNpcId !== null ||
         skillTreeOpen ||
         questOpen ||
         jobAdvanceOpen
@@ -964,7 +984,7 @@ export function GameWorldScreen({
     triggerHotbarSlot,
     statusModalOpen,
     inventoryOpen,
-    shopOpen,
+    activeShopNpcId,
     skillTreeOpen,
     questOpen,
     jobAdvanceOpen,
@@ -1135,21 +1155,46 @@ export function GameWorldScreen({
           );
         })}
 
-        {npcsMeta.map((npc) => (
-          <div
-            key={npc.id}
-            ref={(el) => {
-              if (el) npcNodesRef.current.set(npc.id, el);
-              else npcNodesRef.current.delete(npc.id);
-            }}
-            style={{ display: 'none' }}
-            className="absolute top-0 left-0 flex-col items-center gap-0.5 will-change-transform"
-          >
-            <div className="rounded-md border border-amber-300/80 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-black text-amber-200 whitespace-nowrap shadow-[0_0_14px_rgba(251,191,36,0.35)]">
-              🏪 {npc.nameTh} <span className="text-amber-400/90 font-mono">[คลิก / F]</span>
+        {npcsMeta.map((npc) => {
+          const def = NPCS[npc.id];
+          const icon =
+            def.role === 'potion_shop'
+              ? '🧪'
+              : def.role === 'weapon_shop'
+                ? '⚔️'
+                : def.role === 'armor_shop'
+                  ? '🛡️'
+                  : def.role === 'blacksmith'
+                    ? '⚒️'
+                    : def.role === 'quest_master'
+                      ? '📜'
+                      : '🏪';
+          const badgeClass =
+            def.role === 'quest_master'
+              ? 'border-amber-300 bg-amber-950/90 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+              : def.role === 'potion_shop'
+                ? 'border-emerald-400/80 bg-emerald-950/90 text-emerald-200'
+                : def.role === 'weapon_shop'
+                  ? 'border-rose-400/80 bg-rose-950/90 text-rose-200'
+                  : def.role === 'armor_shop'
+                    ? 'border-violet-400/80 bg-violet-950/90 text-violet-200'
+                    : 'border-amber-300/80 bg-slate-950/90 text-amber-200';
+          return (
+            <div
+              key={npc.id}
+              ref={(el) => {
+                if (el) npcNodesRef.current.set(npc.id, el);
+                else npcNodesRef.current.delete(npc.id);
+              }}
+              style={{ display: 'none' }}
+              className="absolute top-0 left-0 flex-col items-center gap-0.5 will-change-transform"
+            >
+              <div className={`rounded-md border px-2.5 py-0.5 text-[11px] font-black whitespace-nowrap ${badgeClass}`}>
+                {icon} {npc.nameTh} <span className="text-amber-300/90 font-mono">[คลิก / F]</span>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {portalsMeta.map((portal) => (
           <div
@@ -1220,7 +1265,7 @@ export function GameWorldScreen({
           stopKeyboardMovement();
           setStatusModalOpen(false);
           setInventoryOpen(false);
-          setShopOpen(false);
+          setActiveShopNpcId(null);
           setQuestOpen(false);
           setJobAdvanceOpen(false);
           setSkillTreeOpen(true);
@@ -1229,7 +1274,7 @@ export function GameWorldScreen({
           stopKeyboardMovement();
           setStatusModalOpen(false);
           setInventoryOpen(false);
-          setShopOpen(false);
+          setActiveShopNpcId(null);
           setSkillTreeOpen(false);
           setJobAdvanceOpen(false);
           setQuestOpen(true);
@@ -1238,7 +1283,7 @@ export function GameWorldScreen({
           stopKeyboardMovement();
           setStatusModalOpen(false);
           setInventoryOpen(false);
-          setShopOpen(false);
+          setActiveShopNpcId(null);
           setSkillTreeOpen(false);
           setQuestOpen(false);
           setJobAdvanceOpen(true);
@@ -1246,6 +1291,7 @@ export function GameWorldScreen({
         onOpenInventory={() => {
           stopKeyboardMovement();
           setStatusModalOpen(false);
+          setActiveShopNpcId(null);
           setSkillTreeOpen(false);
           setQuestOpen(false);
           setJobAdvanceOpen(false);
@@ -1266,7 +1312,7 @@ export function GameWorldScreen({
             stopKeyboardMovement();
             setStatusModalOpen(false);
             setInventoryOpen(false);
-            setShopOpen(false);
+            setActiveShopNpcId(null);
             setSkillTreeOpen(false);
             setQuestOpen(true);
           }}
@@ -1319,11 +1365,12 @@ export function GameWorldScreen({
         />
       )}
 
-      {shopOpen && (
+      {activeShopNpcId !== null && (
         <NpcShopModal
           socket={socket}
           selfState={selfState}
-          onClose={() => setShopOpen(false)}
+          npcId={activeShopNpcId}
+          onClose={() => setActiveShopNpcId(null)}
         />
       )}
 

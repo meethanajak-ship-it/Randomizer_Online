@@ -97,6 +97,9 @@ export class MonsterManager {
   spawnInitialMonsters(mapId: MapId, rng: Rng, now: number): Map<string, WorldMonster> {
     const mapDef = MAPS[mapId];
     const monsters = new Map<string, WorldMonster>();
+    if (mapDef.safeZone) {
+      return monsters;
+    }
     let seq = 0;
 
     for (const zone of mapDef.spawnZones) {
@@ -145,6 +148,9 @@ export class MonsterManager {
     rng: Rng,
     now: number,
   ): WorldMonster | null {
+    if (MAPS[mapId].safeZone) {
+      return null;
+    }
     let extraCount = 0;
     for (const m of monsters.values()) {
       if (m.isAdminSpawn && m.state !== 'dead') extraCount += 1;
@@ -227,6 +233,12 @@ export class MonsterManager {
     rng: Rng,
     handlers: MonsterStepHandlers,
   ): void {
+    // Hard server guarantee: monsters & AoE telegraphs can NEVER exist inside Safe Zone towns.
+    if (MAPS[mapId].safeZone) {
+      if (monsters.size > 0) monsters.clear();
+      if (telegraphs.size > 0) telegraphs.clear();
+      return;
+    }
     const bounds = MAPS[mapId].bounds;
     const fieldMods = FIELD_EVENTS[fieldEvent].modifiers;
 

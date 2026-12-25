@@ -5,6 +5,7 @@ import {
   MODIFIER_KEYS,
   NPCS,
   UPGRADE_SAFE_LEVEL,
+  canJobEquip,
   mergeModifiers,
   upgradeBonusForSlot,
   upgradeGoldCost,
@@ -14,6 +15,7 @@ import type {
   ItemId,
   ModifierKey,
   Modifiers,
+  NpcId,
   SelfState,
   SellJunkResult,
   UpgradeResult,
@@ -24,6 +26,7 @@ import { requestWithAck, type GameClientSocket } from '../lib/socket';
 interface NpcShopModalProps {
   readonly socket: GameClientSocket;
   readonly selfState: SelfState;
+  readonly npcId: NpcId;
   readonly onClose: () => void;
 }
 
@@ -61,8 +64,10 @@ function formatMods(mods: Modifiers): string {
   return parts.join(', ');
 }
 
-export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) {
-  const [tab, setTab] = useState<ShopTab>('buy');
+export function NpcShopModal({ socket, selfState, npcId, onClose }: NpcShopModalProps) {
+  const merchant = NPCS[npcId];
+  const canUpgrade = merchant.canUpgrade === true;
+  const [tab, setTab] = useState<ShopTab>(() => (merchant.role === 'blacksmith' ? 'upgrade' : 'buy'));
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [selectedUpgradeId, setSelectedUpgradeId] = useState<ItemId | null>(() => {
@@ -70,7 +75,6 @@ export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) 
     return firstGear?.itemId ?? null;
   });
 
-  const merchant = NPCS.npc_rift_merchant;
   const equipmentEntries = selfState.inventory.filter(
     (entry) => ITEMS[entry.itemId].effect.type === 'equip',
   );
@@ -190,9 +194,7 @@ export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) 
                 {selfState.gold.toLocaleString()} G
               </span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              ซื้อยา/อาวุธ/เกราะ, ขายของดรอปแลก Gold และตีบวกอุปกรณ์ (+1 ถึง +10)
-            </p>
+            <p className="text-xs text-slate-400 mt-0.5">{merchant.description}</p>
           </div>
 
           <button
@@ -205,7 +207,11 @@ export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) 
         </div>
 
         {/* Tabs */}
-        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-900/90 p-1 border border-slate-800">
+        <div
+          className={`mt-4 grid gap-2 rounded-xl bg-slate-900/90 p-1 border border-slate-800 ${
+            canUpgrade ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -218,7 +224,7 @@ export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) 
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            🛒 ซื้อไอเทม
+            🛒 ซื้อไอเทม ({merchant.shopItems.length})
           </button>
           <button
             type="button"
@@ -234,20 +240,22 @@ export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) 
           >
             💰 ขายของ ({selfState.inventory.length})
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('upgrade');
-              setFeedback(null);
-            }}
-            className={`rounded-lg py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
-              tab === 'upgrade'
-                ? 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white shadow'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            ⚒️ ตีบวก (+1 ถึง +10)
-          </button>
+          {canUpgrade && (
+            <button
+              type="button"
+              onClick={() => {
+                setTab('upgrade');
+                setFeedback(null);
+              }}
+              className={`rounded-lg py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+                tab === 'upgrade'
+                  ? 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              ⚒️ ตีบวก (+1 ถึง +10)
+            </button>
+          )}
         </div>
 
         {feedback && (
@@ -275,7 +283,7 @@ export function NpcShopModal({ socket, selfState, onClose }: NpcShopModalProps) 
                 const canAfford1 = !busy && !alreadyOwnedGear && selfState.gold >= price;
                 const canAfford5 = !busy && def.stackable && selfState.gold >= price * 5;
                 const isJobCompatible =
-                  def.effect.type !== 'equip' || def.effect.jobs.includes(selfState.job);
+                  def.effect.type !== 'equip' || canJobEquip(selfState.job, def.effect.jobs);
 
                 return (
                   <div

@@ -118,11 +118,22 @@ export const CHARACTER_NAME_PATTERN = /^[A-Za-z0-9_\u0E00-\u0E7F]{3,16}$/;
 // ---------------------------------------------------------------------------
 
 export const MAPS: Readonly<Record<MapId, MapDef>> = {
+  starter_town_00: {
+    id: 'starter_town_00',
+    name: 'Rift Haven Town',
+    nameTh: 'เมืองเริ่มต้นริฟต์เฮเวน',
+    safeZone: true,
+    bounds: { minX: -22, maxX: 22, minZ: -20, maxZ: 20 },
+    playerSpawn: { x: 0, z: 3 },
+    spawnZones: [],
+  },
   rift_nexus_01: {
     id: 'rift_nexus_01',
     name: 'Rift Nexus',
+    nameTh: 'ทุ่งริฟต์ เน็กซัส (นอกเมือง)',
+    safeZone: false,
     bounds: { minX: -40, maxX: 40, minZ: -40, maxZ: 40 },
-    playerSpawn: { x: 0, z: 0 },
+    playerSpawn: { x: 0, z: 10 },
     spawnZones: [
       { monsterId: 'pixel_slime', center: { x: -18, z: 14 }, radius: 12, count: 10 },
       { monsterId: 'mecha_wolf', center: { x: 20, z: -16 }, radius: 10, count: 6 },
@@ -132,6 +143,8 @@ export const MAPS: Readonly<Record<MapId, MapDef>> = {
   cyber_shrine_02: {
     id: 'cyber_shrine_02',
     name: 'Cyber Sakura Shrine',
+    nameTh: 'ศาลเจ้าซากุระไซเบอร์',
+    safeZone: false,
     bounds: { minX: -36, maxX: 36, minZ: -36, maxZ: 36 },
     playerSpawn: { x: 0, z: 20 },
     spawnZones: [
@@ -142,13 +155,39 @@ export const MAPS: Readonly<Record<MapId, MapDef>> = {
   },
 };
 
-export const DEFAULT_MAP_ID: MapId = 'rift_nexus_01';
+export const DEFAULT_MAP_ID: MapId = 'starter_town_00';
 
 // ---------------------------------------------------------------------------
-// Warp Portals (Phase 8)
+// Warp Portals (Phase 8 + Starter Town Gate)
 // ---------------------------------------------------------------------------
 
 export const WARP_PORTALS: Readonly<Record<WarpPortalId, WarpPortalDef>> = {
+  portal_town_to_nexus: {
+    id: 'portal_town_to_nexus',
+    label: 'Rift Nexus Field',
+    labelTh: 'ออกนอกเมือง (ล่ามอนสเตอร์)',
+    fromMapId: 'starter_town_00',
+    x: 0,
+    z: -17.5,
+    radius: 2.4,
+    targetMapId: 'rift_nexus_01',
+    targetX: 0,
+    targetZ: 11,
+    color: '#34d399',
+  },
+  portal_nexus_to_town: {
+    id: 'portal_nexus_to_town',
+    label: 'Rift Haven Town',
+    labelTh: 'กลับเข้าเมืองเริ่มต้น (Safe Zone)',
+    fromMapId: 'rift_nexus_01',
+    x: 0,
+    z: 16.5,
+    radius: 2.4,
+    targetMapId: 'starter_town_00',
+    targetX: 0,
+    targetZ: -13.5,
+    color: '#fbbf24',
+  },
   portal_nexus_to_shrine: {
     id: 'portal_nexus_to_shrine',
     label: 'Cyber Sakura Shrine',
@@ -178,26 +217,97 @@ export const WARP_PORTALS: Readonly<Record<WarpPortalId, WarpPortalDef>> = {
 };
 
 // ---------------------------------------------------------------------------
-// NPCs
+// NPCs (Starter Town Specialized Shops & Guild Master + Field Outpost Merchant)
 // ---------------------------------------------------------------------------
 
 export const NPCS: Readonly<Record<NpcId, NpcDef>> = {
-  npc_rift_merchant: {
-    id: 'npc_rift_merchant',
-    name: 'Rift Merchant',
-    nameTh: 'พ่อค้าข้ามมิติ',
-    mapId: 'rift_nexus_01',
-    x: -5.5,
-    z: -2.5,
+  npc_potion_alchemist: {
+    id: 'npc_potion_alchemist',
+    name: 'Alchemist Mira',
+    nameTh: 'ร้านขายยา (มิร่า)',
+    role: 'potion_shop',
+    description: 'จำหน่ายยาฟื้น HP, เครื่องดื่มฟื้น SP และรับซื้อของดรอป',
+    mapId: 'starter_town_00',
+    x: -9.5,
+    z: -1.5,
+    shopItems: ['red_potion', 'energy_drink'],
+    canUpgrade: false,
+    palette: { primary: '#10b981', secondary: '#064e3b', accent: '#6ee7b7' },
+  },
+  npc_weapon_dealer: {
+    id: 'npc_weapon_dealer',
+    name: 'Master Kenji',
+    nameTh: 'ร้านขายอาวุธ (เคนจิ)',
+    role: 'weapon_shop',
+    description: 'จำหน่ายอาวุธเริ่มต้นทุกสายอาชีพ และอาวุธไซเบอร์ระดับสูง',
+    mapId: 'starter_town_00',
+    x: -6.5,
+    z: -8.0,
     shopItems: [
-      'red_potion',
-      'energy_drink',
+      'rift_dagger',
+      'ronin_blade',
+      'apprentice_wand',
+      'arcade_pistol',
+      'shadow_katar',
+      'holy_mace',
       'laser_katana',
       'plasma_staff',
       'neon_blaster',
-      'samurai_armor',
-      'cyber_cloak',
     ],
+    canUpgrade: false,
+    palette: { primary: '#dc2626', secondary: '#1f2937', accent: '#fbbf24' },
+  },
+  npc_armor_tailor: {
+    id: 'npc_armor_tailor',
+    name: 'Tailor Aria',
+    nameTh: 'ร้านเกราะและเครื่องประดับ (อาเรีย)',
+    role: 'armor_shop',
+    description: 'จำหน่ายชุดเกราะ ผ้าคลุมไซเบอร์ และเครื่องรางเสริมพลัง',
+    mapId: 'starter_town_00',
+    x: 6.5,
+    z: -8.0,
+    shopItems: ['samurai_armor', 'cyber_cloak', 'cursed_talisman'],
+    canUpgrade: false,
+    palette: { primary: '#7c3aed', secondary: '#1e1b4b', accent: '#38f6ff' },
+  },
+  npc_blacksmith: {
+    id: 'npc_blacksmith',
+    name: 'Blacksmith Vulcan',
+    nameTh: 'ช่างตีบวก (+1 ถึง +10)',
+    role: 'blacksmith',
+    description: 'ตีบวกอาวุธและเกราะสูงสุด +10 พร้อมรับซื้อของขยะ',
+    mapId: 'starter_town_00',
+    x: 9.5,
+    z: -1.5,
+    shopItems: ['red_potion', 'energy_drink'],
+    canUpgrade: true,
+    palette: { primary: '#ea580c', secondary: '#292524', accent: '#fde047' },
+  },
+  npc_quest_guild: {
+    id: 'npc_quest_guild',
+    name: 'Guild Master Sora',
+    nameTh: 'กิลด์รับเควส (โซระ)',
+    role: 'quest_master',
+    description: 'รับเควสล่ามอนสเตอร์นอกเมือง รับรางวัลอุปกรณ์ และรับเควสเปลี่ยนอาชีพ LV.10!',
+    mapId: 'starter_town_00',
+    x: 0,
+    z: -8.8,
+    shopItems: [],
+    canUpgrade: false,
+    palette: { primary: '#eab308', secondary: '#1e3a8a', accent: '#fef08a' },
+  },
+  npc_rift_merchant: {
+    id: 'npc_rift_merchant',
+    name: 'Rift Outpost Merchant',
+    nameTh: 'พ่อค้าภาคสนาม (ขายยา)',
+    role: 'general_shop',
+    description: 'พ่อค้าประจำทุ่ง Rift Nexus ขายยาฉุกเฉินและรับซื้อของดรอป',
+    mapId: 'rift_nexus_01',
+    x: -5.5,
+    z: -2.5,
+    shopItems: ['red_potion', 'energy_drink'],
+    canUpgrade: true,
+    palette: { primary: '#6d28d9', secondary: '#1e1b4b', accent: '#fbbf24' },
   },
 };
 
@@ -1904,7 +2014,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 750,
     sellPrice: 250,
     cooldownMs: 0,
     effect: {
@@ -2025,7 +2135,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 220,
     sellPrice: 120,
     cooldownMs: 0,
     effect: {
@@ -2034,7 +2144,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
       bonus: { atkFlat: 18, vit: 2 },
       jobs: ['samurai'],
     },
-    description: 'ดาบคาตานะประจำอาชีพ Samurai Knight จากเควสเริ่มต้น',
+    description: 'ดาบคาตานะประจำอาชีพ Samurai Knight',
   },
   apprentice_wand: {
     id: 'apprentice_wand',
@@ -2043,7 +2153,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 220,
     sellPrice: 120,
     cooldownMs: 0,
     effect: {
@@ -2052,7 +2162,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
       bonus: { matkFlat: 18, int: 2 },
       jobs: ['cybermage'],
     },
-    description: 'คทาเวทไซเบอร์ประจำอาชีพ Cyber Mage จากเควสเริ่มต้น',
+    description: 'คทาเวทไซเบอร์ประจำอาชีพ Cyber Mage',
   },
   arcade_pistol: {
     id: 'arcade_pistol',
@@ -2061,7 +2171,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 220,
     sellPrice: 120,
     cooldownMs: 0,
     effect: {
@@ -2070,7 +2180,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
       bonus: { atkFlat: 16, critFlat: 4, dex: 2 },
       jobs: ['gunner'],
     },
-    description: 'ปืนพกนีออนประจำอาชีพ Neon Gunner จากเควสเริ่มต้น',
+    description: 'ปืนพกนีออนประจำอาชีพ Neon Gunner',
   },
   rift_dagger: {
     id: 'rift_dagger',
@@ -2079,7 +2189,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 220,
     sellPrice: 120,
     cooldownMs: 0,
     effect: {
@@ -2088,7 +2198,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
       bonus: { atkFlat: 14, matkFlat: 14, expPct: 10 },
       jobs: ['drifter'],
     },
-    description: 'มีดพหุจักรวาลประจำอาชีพ Rift Drifter เพิ่มโบนัส EXP +10%',
+    description: 'มีดพหุจักรวาลประจำสายนักเลงฝึกหัด เพิ่มโบนัส EXP +10%',
   },
   shadow_katar: {
     id: 'shadow_katar',
@@ -2097,7 +2207,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 220,
     sellPrice: 120,
     cooldownMs: 0,
     effect: {
@@ -2115,7 +2225,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     category: 'equipment',
     stackable: false,
     maxStack: 1,
-    buyPrice: null,
+    buyPrice: 220,
     sellPrice: 120,
     cooldownMs: 0,
     effect: {

@@ -15,6 +15,7 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const jobDef = JOBS[selfState.job];
+  const inStarterTown = selfState.mapId === 'starter_town_00';
 
   const handleAccept = async (questId: QuestId): Promise<void> => {
     if (busyQuest !== null) return;
@@ -71,10 +72,10 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <h2 className="text-lg font-black text-amber-300 flex items-center gap-2">
-              📜 เควสอุปกรณ์ประจำอาชีพ — {jobDef.name}
+              📜 กิลด์เควส (Guild Master Sora) — {jobDef.nameTh}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              ทำเควสล่ามอนสเตอร์เพื่อรับอาวุธและเกราะเริ่มต้นตีบวกฟรี เฉพาะสายอาชีพ {jobDef.nameTh}
+              รับเควสกับ Guild Master ในเมืองเริ่มต้น แล้วออกประตูเหนือไปล่ามอนสเตอร์นอกเมืองเพื่อรับรางวัล!
             </p>
           </div>
           <button
@@ -85,6 +86,12 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
             ปิด [Q]
           </button>
         </div>
+
+        {!inStarterTown && (
+          <div className="mt-3 rounded-xl border border-amber-400/50 bg-amber-950/35 px-3.5 py-2 text-xs font-semibold text-amber-200">
+            🏘️ คุณกำลังอยู่นอกเมือง — สามารถดูความคืบหน้าเควสได้จากที่นี่ และเดินเข้าประตูวาร์ปสีทองกลับเข้าเมืองเริ่มต้น (Rift Haven) เพื่อรับหรือส่งเควสกับ Guild Master Sora!
+          </div>
+        )}
 
         {feedback && (
           <div className="mt-3 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200">
@@ -212,11 +219,19 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
                     ) : isComplete ? (
                       <button
                         type="button"
-                        disabled={busyQuest !== null}
+                        disabled={!inStarterTown || busyQuest !== null}
                         onClick={() => void handleClaim(questId)}
-                        className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2 text-xs font-black text-slate-950 shadow hover:brightness-110 cursor-pointer disabled:opacity-50"
+                        className={`rounded-xl px-4 py-2 text-xs font-black shadow transition ${
+                          inStarterTown
+                            ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 hover:brightness-110 cursor-pointer'
+                            : 'border border-amber-400/40 bg-slate-900 text-amber-300/80 cursor-not-allowed'
+                        }`}
                       >
-                        {busyQuest === questId ? 'กำลังรับ...' : '🎁 รับรางวัล'}
+                        {!inStarterTown
+                          ? '🏘️ กลับเมืองส่งเควส'
+                          : busyQuest === questId
+                            ? 'กำลังรับ...'
+                            : '🎁 รับรางวัล'}
                       </button>
                     ) : status === 'active' ? (
                       <span className="inline-block rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200">
@@ -225,21 +240,23 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
                     ) : (
                       <button
                         type="button"
-                        disabled={locked || busyQuest !== null}
+                        disabled={!inStarterTown || locked || busyQuest !== null}
                         onClick={() => void handleAccept(questId)}
                         className={`rounded-xl px-4 py-2 text-xs font-black transition ${
-                          locked
+                          !inStarterTown || locked
                             ? 'border border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
                             : 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white hover:brightness-110 cursor-pointer'
                         }`}
                       >
-                        {locked
-                          ? !levelMet && def.minBaseLevel && def.minJobLevel
-                            ? `🔒 LV.${def.minBaseLevel}/Job ${def.minJobLevel}`
-                            : '🔒 ล็อกอยู่'
-                          : busyQuest === questId
-                            ? 'กำลังรับ...'
-                            : 'รับเควส'}
+                        {!inStarterTown
+                          ? '🏘️ รับในเมือง'
+                          : locked
+                            ? !levelMet && def.minBaseLevel && def.minJobLevel
+                              ? `🔒 LV.${def.minBaseLevel}/Job ${def.minJobLevel}`
+                              : '🔒 ล็อกอยู่'
+                            : busyQuest === questId
+                              ? 'กำลังรับ...'
+                              : 'รับเควส'}
                       </button>
                     )}
                   </div>

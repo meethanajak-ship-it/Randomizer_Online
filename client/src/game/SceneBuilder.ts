@@ -1279,7 +1279,629 @@ export function buildCyberShrineScene(scene: THREE.Scene): RiftNexusEnvironment 
   return { group, sunLight, hemiLight, update, dispose };
 }
 
+function createCobblestoneTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#5c5968';
+    ctx.fillRect(0, 0, size, size);
+    const stones = ['#8c8799', '#9b96a8', '#7d798a', '#a6a0b3', '#757082'];
+    let seed = 4242;
+    const nextRand = (): number => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let row = 0; row < 8; row += 1) {
+      const offset = (row % 2) * 4;
+      for (let col = 0; col < 8; col += 1) {
+        const x = (col * 8 + offset) % size;
+        const y = row * 8;
+        ctx.fillStyle = stones[Math.floor(nextRand() * stones.length)] ?? '#8c8799';
+        ctx.fillRect(x + 1, y + 1, 6, 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(x + 1, y + 1, 6, 1);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 16);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Builds the HD-2D Safe Zone Starter Town ("Rift Haven Town" / starter_town_00):
+ * Cobblestone town square, central healing fountain, Adventurer's Guild Hall,
+ * 4 specialized shop stalls (Potion, Weapon, Armor, Blacksmith Forge),
+ * fortified perimeter walls + guarded North Gate leading outside to Rift Nexus.
+ */
+export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment {
+  const group = new THREE.Group();
+  scene.add(group);
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+  const neonMaterials: THREE.MeshStandardMaterial[] = [];
+  const lanternMaterials: THREE.MeshStandardMaterial[] = [];
+  const accentLights: Array<{ light: THREE.PointLight; baseIntensity: number }> = [];
+  const floatingMeshes: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    textures.push(t);
+    return t;
+  };
+
+  const townDay: LightingPreset = {
+    sky: new THREE.Color('#7dc4f7'),
+    fog: new THREE.Color('#a8d8f8'),
+    fogDensity: 0.0068,
+    sunColor: new THREE.Color('#fff5dc'),
+    sunIntensity: 2.4,
+    sunOffset: new THREE.Vector3(22, 34, 18),
+    hemiSky: new THREE.Color('#d8f0ff'),
+    hemiGround: new THREE.Color('#5a6748'),
+    hemiIntensity: 1.0,
+    neonEmissive: 0.95,
+    lanternEmissive: 0.55,
+    pointLightScale: 0.35,
+  };
+
+  const townNight: LightingPreset = {
+    sky: new THREE.Color('#0c0b24'),
+    fog: new THREE.Color('#18143b'),
+    fogDensity: 0.013,
+    sunColor: new THREE.Color('#a6c8ff'),
+    sunIntensity: 1.25,
+    sunOffset: new THREE.Vector3(-18, 28, 16),
+    hemiSky: new THREE.Color('#635aa8'),
+    hemiGround: new THREE.Color('#251e3d'),
+    hemiIntensity: 0.78,
+    neonEmissive: 2.1,
+    lanternEmissive: 2.4,
+    pointLightScale: 1.0,
+  };
+
+  const hemiLight = new THREE.HemisphereLight(
+    townDay.hemiSky.getHex(),
+    townDay.hemiGround.getHex(),
+    townDay.hemiIntensity,
+  );
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(townDay.sunColor.getHex(), townDay.sunIntensity);
+  sunLight.position.copy(townDay.sunOffset);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 100;
+  const shadowExtent = 30;
+  sunLight.shadow.camera.left = -shadowExtent;
+  sunLight.shadow.camera.right = shadowExtent;
+  sunLight.shadow.camera.top = shadowExtent;
+  sunLight.shadow.camera.bottom = -shadowExtent;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.03;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+
+  const skyColor = townDay.sky.clone();
+  const fog = new THREE.FogExp2(townDay.fog.getHex(), townDay.fogDensity);
+  scene.background = skyColor;
+  scene.fog = fog;
+
+  const bounds = MAPS.starter_town_00.bounds;
+  const mapW = bounds.maxX - bounds.minX;
+  const mapD = bounds.maxZ - bounds.minZ;
+
+  // Outer grassy town lawn + Diorama plinth
+  const grassTex = trackTex(createPixelGrassTexture());
+  grassTex.repeat.set(14, 14);
+  const grassGround = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(mapW + 10, mapD + 10)),
+    trackMat(new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.94 })),
+  );
+  grassGround.rotation.x = -Math.PI / 2;
+  grassGround.receiveShadow = true;
+  group.add(grassGround);
+
+  const plinth = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(mapW + 11, 5, mapD + 11)),
+    trackMat(new THREE.MeshStandardMaterial({ color: '#3b354a', roughness: 0.92, flatShading: true })),
+  );
+  plinth.position.y = -2.52;
+  group.add(plinth);
+
+  // Cobblestone Town Square
+  const cobbleTex = trackTex(createCobblestoneTexture());
+  const townSquare = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(34, 0.08, 32)),
+    trackMat(new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.88 })),
+  );
+  townSquare.position.set(0, 0.02, -1);
+  townSquare.receiveShadow = true;
+  group.add(townSquare);
+
+  // Road to North Gate
+  const northRoad = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(7.2, 0.09, 10)),
+    trackMat(new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.86 })),
+  );
+  northRoad.position.set(0, 0.03, -15.5);
+  northRoad.receiveShadow = true;
+  group.add(northRoad);
+
+  // Shared architectural materials
+  const wallStoneMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#9ba2b8', roughness: 0.85, flatShading: true }),
+  );
+  const darkStoneMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#53586e', roughness: 0.88, flatShading: true }),
+  );
+  const woodMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#784c2c', roughness: 0.88, flatShading: true }),
+  );
+  const goldTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.35, metalness: 0.55 }),
+  );
+  const foliageMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#2e7d47', roughness: 0.88, flatShading: true }),
+  );
+  const sakuraMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#f9a8d4', roughness: 0.82, flatShading: true }),
+  );
+  const lanternMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fef08a',
+      emissive: new THREE.Color('#f59e0b'),
+      emissiveIntensity: 0.9,
+      roughness: 0.3,
+    }),
+  );
+  lanternMaterials.push(lanternMat);
+
+  // --- Central Safe Haven Crystal Fountain (0, 0) ---
+  const fountainRim = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(3.1, 3.4, 0.55, 12)),
+    wallStoneMat,
+  );
+  fountainRim.position.set(0, 0.3, 0);
+  fountainRim.castShadow = true;
+  fountainRim.receiveShadow = true;
+  group.add(fountainRim);
+
+  const waterMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: new THREE.Color('#0ea5e9'),
+      emissiveIntensity: 0.85,
+      roughness: 0.15,
+    }),
+  );
+  neonMaterials.push(waterMat);
+  const fountainWater = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(2.6, 2.6, 0.45, 12)),
+    waterMat,
+  );
+  fountainWater.position.set(0, 0.38, 0);
+  group.add(fountainWater);
+
+  const fountainPillar = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.45, 0.65, 1.8, 8)),
+    darkStoneMat,
+  );
+  fountainPillar.position.set(0, 1.1, 0);
+  fountainPillar.castShadow = true;
+  group.add(fountainPillar);
+
+  const safeCrystalMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: new THREE.Color('#fbbf24'),
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+      flatShading: true,
+    }),
+  );
+  neonMaterials.push(safeCrystalMat);
+  const townCrystal = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(0.72, 0)),
+    safeCrystalMat,
+  );
+  townCrystal.position.set(0, 2.9, 0);
+  townCrystal.castShadow = true;
+  group.add(townCrystal);
+  floatingMeshes.push({ mesh: townCrystal, baseY: 2.9, phase: 0 });
+
+  const fountainLight = new THREE.PointLight('#fbbf24', 12, 16, 1.6);
+  fountainLight.position.set(0, 3.2, 0);
+  group.add(fountainLight);
+  accentLights.push({ light: fountainLight, baseIntensity: 12 });
+
+  // Helper: Market Stall / Pavilion builder
+  const buildShopStall = (
+    x: number,
+    z: number,
+    rotY: number,
+    roofHex: string,
+    signLabel: string,
+    signAccent: string,
+    width = 4.4,
+  ): void => {
+    const stall = new THREE.Group();
+    stall.position.set(x, 0, z);
+    stall.rotation.y = rotY;
+
+    const roofMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.65, flatShading: true }),
+    );
+    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width, 1.1, 2.2)), woodMat);
+    base.position.y = 0.55;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    stall.add(base);
+
+    const counterTop = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(width + 0.3, 0.16, 2.5)),
+      wallStoneMat,
+    );
+    counterTop.position.y = 1.15;
+    counterTop.castShadow = true;
+    stall.add(counterTop);
+
+    // 4 Corner Posts
+    const postGeo = trackGeo(new THREE.BoxGeometry(0.22, 3.0, 0.22));
+    for (const px of [-width / 2 + 0.2, width / 2 - 0.2]) {
+      for (const pz of [-0.95, 0.95]) {
+        const post = new THREE.Mesh(postGeo, woodMat);
+        post.position.set(px, 1.5, pz);
+        post.castShadow = true;
+        stall.add(post);
+      }
+    }
+
+    // Sloped Awning Roof
+    const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width + 0.8, 0.35, 3.1)), roofMat);
+    roof.position.set(0, 3.1, 0.1);
+    roof.rotation.x = 0.16;
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    stall.add(roof);
+
+    // Glowing Shop Signboard
+    const signTex = trackTex(createNeonSignTexture(signLabel, signAccent, '#111827'));
+    const signMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissiveMap: signTex,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveIntensity: 1.1,
+        roughness: 0.3,
+      }),
+    );
+    neonMaterials.push(signMat);
+    const signBoard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 1.0, 0.14)), signMat);
+    signBoard.position.set(0, 3.85, 0.4);
+    stall.add(signBoard);
+
+    const shopLight = new THREE.PointLight(signAccent, 6.5, 11, 1.7);
+    shopLight.position.set(0, 2.6, 1.6);
+    stall.add(shopLight);
+    accentLights.push({ light: shopLight, baseIntensity: 6.5 });
+
+    group.add(stall);
+  };
+
+  // 1. Guild Master Sora's Adventurer Guild Pavilion (North Center)
+  buildShopStall(0, -11.4, 0, '#991b1b', 'GUILD', '#fde047', 5.4);
+  // 2. Alchemist Mira's Potion Shop (West)
+  buildShopStall(-12.2, -1.5, Math.PI / 2, '#047857', 'POTION', '#34d399', 4.6);
+  // 3. Master Kenji's Weapon Shop (Northwest)
+  buildShopStall(-7.2, -10.5, 0.25, '#b91c1c', 'WEAPON', '#fbbf24', 4.4);
+  // 4. Tailor Aria's Armor Shop (Northeast)
+  buildShopStall(7.2, -10.5, -0.25, '#5b21b6', 'ARMOR', '#38f6ff', 4.4);
+  // 5. Blacksmith Vulcan's Forge (East)
+  buildShopStall(12.2, -1.5, -Math.PI / 2, '#9a3412', 'FORGE', '#fb923c', 4.6);
+
+  // --- Fortified Town Perimeter Walls (Visual Safe Zone Barrier!) ---
+  const addWallSegment = (x: number, z: number, w: number, d: number, h = 2.6): void => {
+    const wall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), wallStoneMat);
+    wall.position.set(x, h / 2, z);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    group.add(wall);
+
+    const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.25, 0.28, d + 0.25)), darkStoneMat);
+    cap.position.set(x, h + 0.14, z);
+    group.add(cap);
+  };
+
+  // South, West, East full walls
+  addWallSegment(0, 19.5, 42, 1.4);
+  addWallSegment(-21, 0, 1.4, 40);
+  addWallSegment(21, 0, 1.4, 40);
+  // North wall split by the grand Guarded North Gate (x = -4.2..+4.2 open for warp portal!)
+  addWallSegment(-12.8, -19.5, 16.8, 1.4);
+  addWallSegment(12.8, -19.5, 16.8, 1.4);
+
+  // 4 Corner Watchtowers + 2 Gate Towers
+  const towerPositions: ReadonlyArray<readonly [number, number]> = [
+    [-21, -19.5],
+    [21, -19.5],
+    [-21, 19.5],
+    [21, 19.5],
+    [-4.6, -19.2],
+    [4.6, -19.2],
+  ];
+  for (const [tx, tz] of towerPositions) {
+    const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 4.8, 2.6)), darkStoneMat);
+    tower.position.set(tx, 2.4, tz);
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    group.add(tower);
+
+    const roof = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(2.2, 1.8, 4)),
+      trackMat(new THREE.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.65, flatShading: true })),
+    );
+    roof.position.set(tx, 5.7, tz);
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    group.add(roof);
+  }
+
+  // North Gate Overhead Archway Beam
+  const gateBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.4, 0.75, 1.8)), goldTrimMat);
+  gateBeam.position.set(0, 4.6, -19.2);
+  gateBeam.castShadow = true;
+  group.add(gateBeam);
+
+  // Cozy Town Lanterns + Decorative Trees
+  const lanternSpots: ReadonlyArray<readonly [number, number]> = [
+    [-5.5, 4.5],
+    [5.5, 4.5],
+    [-5.5, -4.5],
+    [5.5, -4.5],
+    [-3.6, -15.5],
+    [3.6, -15.5],
+  ];
+  for (const [lx, lz] of lanternSpots) {
+    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.1, 0.14, 2.8, 6)), darkStoneMat);
+    pole.position.set(lx, 1.4, lz);
+    pole.castShadow = true;
+    group.add(pole);
+
+    const lamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 0.5, 0.45)), lanternMat);
+    lamp.position.set(lx, 2.95, lz);
+    group.add(lamp);
+
+    const pt = new THREE.PointLight('#fbbf24', 5.5, 10, 1.8);
+    pt.position.set(lx, 3.0, lz);
+    group.add(pt);
+    accentLights.push({ light: pt, baseIntensity: 5.5 });
+  }
+
+  const treeSpots: ReadonlyArray<readonly [number, number, boolean]> = [
+    [-16.5, 13.5, true],
+    [16.5, 13.5, false],
+    [-16.5, 6.0, false],
+    [16.5, 6.0, true],
+    [-16.5, -14.0, true],
+    [16.5, -14.0, true],
+    [-9.5, 14.5, false],
+    [9.5, 14.5, true],
+  ];
+  for (const [tx, tz, isSakura] of treeSpots) {
+    const trunk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.35, 2.1, 6)), woodMat);
+    trunk.position.set(tx, 1.05, tz);
+    trunk.castShadow = true;
+    group.add(trunk);
+
+    const canopy = new THREE.Mesh(
+      trackGeo(new THREE.DodecahedronGeometry(1.45, 0)),
+      isSakura ? sakuraMat : foliageMat,
+    );
+    canopy.position.set(tx, 2.8, tz);
+    canopy.castShadow = true;
+    canopy.receiveShadow = true;
+    group.add(canopy);
+  }
+
+  // --- Warp Portals leaving Starter Town (North Gate -> Rift Nexus Field) ---
+  for (const portalId of WARP_PORTAL_IDS) {
+    const portal = WARP_PORTALS[portalId];
+    if (portal.fromMapId !== 'starter_town_00') continue;
+
+    const pGroup = new THREE.Group();
+    pGroup.position.set(portal.x, 0, portal.z);
+
+    const portalMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: portal.color,
+        emissive: new THREE.Color(portal.color),
+        emissiveIntensity: 1.65,
+        roughness: 0.2,
+        metalness: 0.4,
+      }),
+    );
+    neonMaterials.push(portalMat);
+
+    const outerTorus = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(1.85, 0.14, 12, 32)),
+      portalMat,
+    );
+    outerTorus.position.y = 2.1;
+    pGroup.add(outerTorus);
+
+    const innerRing = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(1.2, 0.08, 10, 28)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#fef08a',
+          transparent: true,
+          opacity: 0.85,
+        }),
+      ),
+    );
+    innerRing.position.y = 2.1;
+    pGroup.add(innerRing);
+
+    const beam = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(1.2, 1.6, 4.4, 24, 1, true)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: portal.color,
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    );
+    beam.position.y = 2.2;
+    pGroup.add(beam);
+
+    const floorRing = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(1.4, portal.radius, 36)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: portal.color,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    floorRing.rotation.x = -Math.PI / 2;
+    floorRing.position.y = 0.08;
+    pGroup.add(floorRing);
+
+    const portalLight = new THREE.PointLight(portal.color, 5.5, 14, 1.6);
+    portalLight.position.set(0, 2.2, 0);
+    pGroup.add(portalLight);
+    accentLights.push({ light: portalLight, baseIntensity: 5.5 });
+
+    floatingMeshes.push({ mesh: innerRing, baseY: 2.1, phase: 1.4 });
+    group.add(pGroup);
+  }
+
+  let blend = 0;
+  const currentSunOffset = townDay.sunOffset.clone();
+  const targetSky = new THREE.Color();
+  const targetFog = new THREE.Color();
+  const targetSun = new THREE.Color();
+  const targetHemiSky = new THREE.Color();
+  const targetHemiGround = new THREE.Color();
+  let currentBloom = 0.36;
+
+  const update = (
+    mode: DayNightMode,
+    _fieldEvent: FieldEventId | null,
+    dt: number,
+    elapsed: number,
+    focusX: number,
+    focusZ: number,
+  ): number => {
+    const targetBlend = mode === 'night' ? 1 : 0;
+    const lerpSpeed = Math.min(1, dt * 2.5);
+    blend += (targetBlend - blend) * lerpSpeed;
+
+    targetSky.copy(townDay.sky).lerp(townNight.sky, blend);
+    targetFog.copy(townDay.fog).lerp(townNight.fog, blend);
+    const targetFogDensity = THREE.MathUtils.lerp(townDay.fogDensity, townNight.fogDensity, blend);
+    targetSun.copy(townDay.sunColor).lerp(townNight.sunColor, blend);
+    const targetSunIntensity = THREE.MathUtils.lerp(
+      townDay.sunIntensity,
+      townNight.sunIntensity,
+      blend,
+    );
+    targetHemiSky.copy(townDay.hemiSky).lerp(townNight.hemiSky, blend);
+    targetHemiGround.copy(townDay.hemiGround).lerp(townNight.hemiGround, blend);
+    const targetHemiIntensity = THREE.MathUtils.lerp(
+      townDay.hemiIntensity,
+      townNight.hemiIntensity,
+      blend,
+    );
+    const targetBloom = THREE.MathUtils.lerp(0.34, 0.56, blend);
+
+    skyColor.lerp(targetSky, lerpSpeed);
+    fog.color.lerp(targetFog, lerpSpeed);
+    fog.density = THREE.MathUtils.lerp(fog.density, targetFogDensity, lerpSpeed);
+
+    sunLight.color.lerp(targetSun, lerpSpeed);
+    sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunIntensity, lerpSpeed);
+    currentSunOffset.copy(townDay.sunOffset).lerp(townNight.sunOffset, blend);
+    sunLight.target.position.set(focusX, 0, focusZ);
+    sunLight.position.set(
+      focusX + currentSunOffset.x,
+      currentSunOffset.y,
+      focusZ + currentSunOffset.z,
+    );
+
+    hemiLight.color.lerp(targetHemiSky, lerpSpeed);
+    hemiLight.groundColor.lerp(targetHemiGround, lerpSpeed);
+    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, targetHemiIntensity, lerpSpeed);
+
+    const neonIntensity = THREE.MathUtils.lerp(townDay.neonEmissive, townNight.neonEmissive, blend);
+    for (const mat of neonMaterials) {
+      mat.emissiveIntensity = neonIntensity * (0.95 + Math.sin(elapsed * 5) * 0.05);
+    }
+
+    const lIntensity = THREE.MathUtils.lerp(townDay.lanternEmissive, townNight.lanternEmissive, blend);
+    for (const mat of lanternMaterials) {
+      mat.emissiveIntensity = lIntensity;
+    }
+
+    const pointScale = THREE.MathUtils.lerp(
+      townDay.pointLightScale,
+      townNight.pointLightScale,
+      blend,
+    );
+    for (const entry of accentLights) {
+      entry.light.intensity = entry.baseIntensity * pointScale;
+    }
+
+    for (const item of floatingMeshes) {
+      item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.0 + item.phase) * 0.18;
+      item.mesh.rotation.y = elapsed * 0.9 + item.phase;
+    }
+
+    currentBloom = THREE.MathUtils.lerp(currentBloom, targetBloom, lerpSpeed);
+    return currentBloom;
+  };
+
+  const dispose = (): void => {
+    scene.remove(group, sunLight, sunLight.target, hemiLight);
+    for (const g of geometries) g.dispose();
+    for (const m of materials) m.dispose();
+    for (const t of textures) t.dispose();
+  };
+
+  return { group, sunLight, hemiLight, update, dispose };
+}
+
 export function buildMapScene(scene: THREE.Scene, mapId: MapId): RiftNexusEnvironment {
+  if (mapId === 'starter_town_00') {
+    return buildStarterTownScene(scene);
+  }
   if (mapId === 'cyber_shrine_02') {
     return buildCyberShrineScene(scene);
   }

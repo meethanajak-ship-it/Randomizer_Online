@@ -6,7 +6,7 @@
  * NearestFilter, generateMipmaps=false, SRGBColorSpace.
  */
 import * as THREE from 'three';
-import { JOBS, JOB_IDS, MONSTERS, MONSTER_IDS, NPC_IDS } from '@game/shared';
+import { JOBS, JOB_IDS, MONSTERS, MONSTER_IDS, NPCS, NPC_IDS } from '@game/shared';
 import type { ItemId, JobId, JobTier, MonsterId, NpcId, StarterJobId } from '@game/shared';
 
 export type JobSpriteFrame = 'idle' | 'walkA' | 'walkB';
@@ -365,6 +365,96 @@ function renderGrid(
 }
 
 const NPC_GRIDS: Readonly<Record<NpcId, readonly string[]>> = {
+  npc_potion_alchemist: [
+    '.....OOOOOO.....',
+    '....OPPPPPPO....',
+    '...OPAAAAAAOO...',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO....',
+    '...OOPPPPPPOO...',
+    '..OPPPWAAWPPPO.A',
+    '..OPPPWAAWPPPOAA',
+    '..OP.PPWWPP.PO.A',
+    '..O..PPPPPP..O..',
+    '....OPPPPPPO....',
+    '....OSSSSSSO....',
+    '....OSS..SSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+  npc_weapon_dealer: [
+    '...O........O...',
+    '..OAO.OOOO.OAO..',
+    '...OAOSSSSOAO...',
+    '....OSKKKKSO....',
+    '....OSKOKKSO....',
+    '....OOKKKKOO....',
+    '...OOPPPPPPOO..W',
+    '..OPPPPAAPPPPO.W',
+    '..OPPPPPPPPPO.AW',
+    '..OSPPPPPPPSOAA.',
+    '..O.OSSSSSSO.O..',
+    '....OPO..OPO....',
+    '....OSO..OSO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+  npc_armor_tailor: [
+    '....OOOOOOOO....',
+    '...OAAAAAAAOO...',
+    '..OAPPPPPPPPAO..',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO....',
+    '..OOAAPPPPAAOO..',
+    '.OPPPAAWWAAAPPO.',
+    '.OPPPAPPPPAPPPO.',
+    '.OP.OAPPPPAO.PO.',
+    '.O..OSSSSSSO..O.',
+    '....OPPPPPPO....',
+    '....OSO..OSO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+  npc_blacksmith: [
+    '....OOOOOOOO....',
+    '...OSSSSSSSSO...',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO..AA',
+    '...OOPPPPPPO.AAA',
+    '..OPPPSSSSPPPOAA',
+    '..OPPPSSSSPPPO.O',
+    '..OP.SSSSSS.PO.O',
+    '..O..SSSSSS..O.O',
+    '....OSSSSSSO....',
+    '....OPO..OPO....',
+    '....OSO..OSO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+  npc_quest_guild: [
+    '....O.OOOO.O....',
+    '...OAAAWWAAAO...',
+    '....OPPPPPPO....',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO....',
+    '..OOAAPPPPAAOO..',
+    '.OPPPAAWWAAAPPO.',
+    '.OPPPAPPPPAPPPO.',
+    '.OP.OAPPPPAO.PO.',
+    '.O..OSSSSSSO..O.',
+    '....OPOAAOPO....',
+    '....OSO..OSO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
   npc_rift_merchant: [
     '....OOOOOOOO....',
     '...OAAAAAAAOO...',
@@ -510,11 +600,7 @@ export class SpriteFactory {
 
     const npcMap = {} as Record<NpcId, THREE.Texture>;
     for (const npcId of NPC_IDS) {
-      npcMap[npcId] = renderGrid(
-        NPC_GRIDS[npcId],
-        { primary: '#6d28d9', secondary: '#1e1b4b', accent: '#fbbf24' },
-        true,
-      );
+      npcMap[npcId] = renderGrid(NPC_GRIDS[npcId], NPCS[npcId].palette, true);
     }
     this.npcs = npcMap;
   }

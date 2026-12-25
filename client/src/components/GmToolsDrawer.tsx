@@ -248,19 +248,24 @@ export function GmToolsDrawer({
             สลับกฎ
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           {MAP_IDS.map((mapId) => (
             <button
               key={mapId}
               type="button"
+              title={MAPS[mapId].name}
               onClick={() => onRunCommand(`/tp ${mapId}`)}
-              className={`rounded-lg border py-1.5 font-bold cursor-pointer ${
+              className={`rounded-lg border py-1.5 px-1 text-[10px] font-bold cursor-pointer truncate ${
                 currentMapId === mapId
                   ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60'
               }`}
             >
-              🌀 {MAPS[mapId].name.split(' ')[0]}
+              {mapId === 'starter_town_00'
+                ? '🏘️ เมือง'
+                : mapId === 'rift_nexus_01'
+                  ? '🌿 ทุ่งนอกเมือง'
+                  : '🌸 ศาลเจ้า'}
             </button>
           ))}
         </div>

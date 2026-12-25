@@ -11,6 +11,7 @@ import {
   isItemId,
   isJobId,
   isQuestId,
+  isRiftTierId,
   isSkillId,
   isSkillTreeNodeId,
   isStatKey,
@@ -148,16 +149,16 @@ export function attachSocketServer(
       });
   });
 
-  const leaveWorldAndSave = async (characterId: string | null): Promise<MapId | null> => {
+  const leaveWorldAndSave = async (characterId: string | null): Promise<string | null> => {
     if (!characterId) return null;
     const removed = world.removePlayer(characterId);
     if (removed.payload) {
       await saveCharacterFull(admin, removed.payload);
     }
-    if (removed.mapId && world.getMap(removed.mapId).playerCount() > 0) {
-      io.to(mapRoomName(removed.mapId)).emit('world:snapshot', world.buildSnapshot(removed.mapId));
+    if (removed.room && removed.remainingSnapshot) {
+      io.to(removed.room).emit('world:snapshot', removed.remainingSnapshot);
     }
-    return removed.mapId;
+    return removed.room;
   };
 
   const guardIntent = (socket: GameSocket, category: IntentCategory): boolean => {
@@ -246,9 +247,9 @@ export function attachSocketServer(
       deleteCharacter(admin, userId, payload)
         .then((res) => {
           if (res.ok && socket.data.characterId === res.data.characterId) {
-            const prevMapId = world.getPlayerMapId(socket.data.characterId);
+            const prevRoom = world.getPlayerRoom(socket.data.characterId);
             world.removePlayer(socket.data.characterId);
-            if (prevMapId) void socket.leave(mapRoomName(prevMapId));
+            if (prevRoom) void socket.leave(prevRoom);
             socket.data.characterId = null;
           }
           safeAck(ack, res);
@@ -271,8 +272,8 @@ export function attachSocketServer(
             return;
           }
           if (socket.data.characterId && socket.data.characterId !== res.data.selfState.characterId) {
-            const oldMapId = await leaveWorldAndSave(socket.data.characterId);
-            if (oldMapId) void socket.leave(mapRoomName(oldMapId));
+            const oldRoom = await leaveWorldAndSave(socket.data.characterId);
+            if (oldRoom) void socket.leave(oldRoom);
           }
 
           socket.data.characterId = res.data.selfState.characterId;
@@ -298,8 +299,8 @@ export function attachSocketServer(
     socket.on('character:deselect', () => {
       const charId = socket.data.characterId;
       socket.data.characterId = null;
-      void leaveWorldAndSave(charId).then((oldMapId) => {
-        if (oldMapId) void socket.leave(mapRoomName(oldMapId));
+      void leaveWorldAndSave(charId).then((oldRoom) => {
+        if (oldRoom) void socket.leave(oldRoom);
       });
     });
 
@@ -709,6 +710,41 @@ export function attachSocketServer(
       safeAck(ack, world.advanceJob(charId, payload['targetJob']));
     });
 
+    socket.on('rift:enter', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !isRiftTierId(payload['tier']) ||
+        (payload['mode'] !== 'solo' && payload['mode'] !== 'party')
+      ) {
+        flagTamper(socket, 'rift:enter malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลระดับดันเจี้ยนไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.enterRift(charId, payload['tier'], payload['mode']));
+    });
+
+    socket.on('rift:leave', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.leaveRift(charId));
+    });
+
     socket.on('player:respawn', () => {
       const charId = socket.data.characterId;
       if (!charId || !guardIntent(socket, 'economy')) return;
@@ -756,15 +792,15 @@ export function attachSocketServer(
         return;
       }
 
-      const { mapId, result } = world.handleChat(charId, payload['text']);
-      if (!result.ok || !mapId) {
+      const { room, result } = world.handleChat(charId, payload['text']);
+      if (!result.ok || !room) {
         socket.emit('error:notice', {
           code: result.ok ? 'invalid_intent' : result.code,
           message: result.ok ? 'ยังไม่เข้าสู่แผนที่' : result.message,
         });
         return;
       }
-      io.to(mapRoomName(mapId)).emit('chat:message', result.message);
+      io.to(room).emit('chat:message', result.message);
     });
 
     socket.on('disconnect', (reason) => {

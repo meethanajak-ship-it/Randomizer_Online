@@ -329,6 +329,15 @@ export const MAPS: Readonly<Record<MapId, MapDef>> = {
       'chaos_emperor',
     ]),
   },
+  chaos_rift_arena: {
+    id: 'chaos_rift_arena',
+    name: 'Chaos Rift Arena',
+    nameTh: 'ดันเจี้ยนรอยแยกเคออส (5 เวฟสุ่ม)',
+    safeZone: false,
+    bounds: { minX: -18, maxX: 18, minZ: -18, maxZ: 18 },
+    playerSpawn: { x: 0, z: 11 },
+    spawnZones: [],
+  },
 };
 
 export const DEFAULT_MAP_ID: MapId = 'starter_town_00';
@@ -636,6 +645,19 @@ export const NPCS: Readonly<Record<NpcId, NpcDef>> = {
     shopItems: [],
     canUpgrade: false,
     palette: { primary: '#eab308', secondary: '#1e3a8a', accent: '#fef08a' },
+  },
+  npc_rift_warden: {
+    id: 'npc_rift_warden',
+    name: 'Rift Warden Kael',
+    nameTh: 'ดันเจี้ยนสุ่ม Chaos Rift (คาเอล)',
+    role: 'rift_warden',
+    description: 'เปิดประตูดันเจี้ยนสุ่ม Chaos Rift (โซโล่/ปาร์ตี้ 5 เวฟ + บอส) รับรางวัล Gold, EXP และ Chaos Dice!',
+    mapId: 'starter_town_00',
+    x: -11.5,
+    z: -11.5,
+    shopItems: [],
+    canUpgrade: false,
+    palette: { primary: '#7c3aed', secondary: '#1e1b4b', accent: '#38f6ff' },
   },
   npc_rift_merchant: {
     id: 'npc_rift_merchant',

@@ -6,9 +6,9 @@ import {
   GAME_TITLE,
   JOBS,
   MAPS,
-  MAP_IDS,
   MONSTERS,
   MUTATIONS,
+  OVERWORLD_MAP_IDS,
 } from '@game/shared';
 import type {
   FieldEventId,
@@ -76,6 +76,7 @@ const WORLD_ROUTE_SHORT: Readonly<Record<MapId, string>> = {
   scifi_citadel_03: '🤖 ไซไฟ',
   demon_abyss_04: '👹 ปีศาจ',
   retro_arcade_05: '🕹️ เรโทร',
+  chaos_rift_arena: '🌀 ดันเจี้ยน',
 };
 
 const MUTATION_BADGE_CLASS: Readonly<Record<Exclude<MutationType, 'none'>, string>> = {
@@ -155,7 +156,7 @@ export function HudOverlay({
     <>
       {/* Top-Center: Safe Zone Banner OR Chaos Field Shift Banner + Target Frame */}
       <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-md px-4">
-        {ui.hudVisible && ui.fieldBanner && (
+        {ui.hudVisible && ui.fieldBanner && map.id !== 'chaos_rift_arena' && (
           <div className="relative pointer-events-auto">
             {map.safeZone ? (
               <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md pl-4 pr-8 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)]">
@@ -488,7 +489,7 @@ export function HudOverlay({
               )}
             </div>
             <div className="mt-1 hidden lg:flex items-center justify-end gap-1 text-[9px]">
-              {MAP_IDS.map((mid, idx) => (
+              {OVERWORLD_MAP_IDS.map((mid, idx) => (
                 <span key={mid} className="inline-flex items-center gap-1">
                   <span
                     className={`rounded px-1.5 py-0.2 font-bold ${
@@ -499,7 +500,7 @@ export function HudOverlay({
                   >
                     {WORLD_ROUTE_SHORT[mid]}
                   </span>
-                  {idx < MAP_IDS.length - 1 && <span className="text-slate-600">→</span>}
+                  {idx < OVERWORLD_MAP_IDS.length - 1 && <span className="text-slate-600">→</span>}
                 </span>
               ))}
             </div>

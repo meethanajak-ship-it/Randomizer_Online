@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { FIELD_EVENTS, MAPS, WARP_PORTALS, WARP_PORTAL_IDS } from '@game/shared';
 import type { FieldEventId, MapId } from '@game/shared';
 import {
+  buildChaosRiftArenaScene,
   buildDemonAbyssScene,
   buildRetroArcadeScene,
   buildSciFiCitadelScene,
@@ -1918,6 +1919,9 @@ export function buildMapScene(scene: THREE.Scene, mapId: MapId): RiftNexusEnviro
   }
   if (mapId === 'retro_arcade_05') {
     return buildRetroArcadeScene(scene);
+  }
+  if (mapId === 'chaos_rift_arena') {
+    return buildChaosRiftArenaScene(scene);
   }
   return buildRiftNexusScene(scene);
 }

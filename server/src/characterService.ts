@@ -443,7 +443,16 @@ export async function selectCharacter(
   const pendingAffix = parseChaosAffix(row.pending_affix);
   const skillLevels = parseSkillLevels(row.skill_levels);
   const questProgress = parseQuestProgress(row.quest_progress);
-  const mapId: MapId = isMapId(row.map_id) ? row.map_id : DEFAULT_MAP_ID;
+  const rawMapId: MapId = isMapId(row.map_id) ? row.map_id : DEFAULT_MAP_ID;
+  // Never spawn a reconnecting player inside a transient Chaos Rift instance.
+  const mapId: MapId = rawMapId === 'chaos_rift_arena' ? DEFAULT_MAP_ID : rawMapId;
+  const safeSpawnPos: Vec2 =
+    rawMapId === 'chaos_rift_arena'
+      ? { x: MAPS[DEFAULT_MAP_ID].playerSpawn.x, z: MAPS[DEFAULT_MAP_ID].playerSpawn.z }
+      : {
+          x: Number.isFinite(row.pos_x) ? row.pos_x : MAPS[mapId].playerSpawn.x,
+          z: Number.isFinite(row.pos_z) ? row.pos_z : MAPS[mapId].playerSpawn.z,
+        };
   const derived = computeDerivedStats({
     job: row.job,
     stats,
@@ -487,10 +496,7 @@ export async function selectCharacter(
     data: {
       selfState,
       mapId,
-      position: {
-        x: Number.isFinite(row.pos_x) ? row.pos_x : MAPS[mapId].playerSpawn.x,
-        z: Number.isFinite(row.pos_z) ? row.pos_z : MAPS[mapId].playerSpawn.z,
-      },
+      position: safeSpawnPos,
     },
   };
 }
@@ -668,5 +674,65 @@ export async function updateInventoryQuantity(
       `[characterService] updateInventoryQuantity(${characterId}, ${itemId}) failed:`,
       error.message,
     );
+  }
+}
+
+export interface AuditLogInput {
+  readonly userId: string;
+  readonly characterId: string | null;
+  readonly action: string;
+  readonly goldDelta: number;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+export async function logAuditEvent(
+  admin: SupabaseAdmin,
+  input: AuditLogInput,
+): Promise<void> {
+  const { error } = await admin.from('audit_logs').insert({
+    user_id: input.userId,
+    character_id: input.characterId,
+    action: input.action,
+    gold_delta: Math.trunc(input.goldDelta),
+    metadata: input.metadata ?? {},
+  });
+  if (error) {
+    console.warn(`[audit_logs] insert(${input.action}) skipped/failed:`, error.message);
+  }
+}
+
+export interface RiftRunRecordInput {
+  readonly instanceId: string;
+  readonly userId: string;
+  readonly characterId: string;
+  readonly tier: 'tier_1' | 'tier_2' | 'tier_3';
+  readonly anomaly: string;
+  readonly partySize: number;
+  readonly wavesCleared: number;
+  readonly cleared: boolean;
+  readonly durationSec: number;
+  readonly goldSpent: number;
+  readonly goldEarned: number;
+}
+
+export async function recordRiftRun(
+  admin: SupabaseAdmin,
+  input: RiftRunRecordInput,
+): Promise<void> {
+  const { error } = await admin.from('rift_runs').insert({
+    instance_id: input.instanceId,
+    user_id: input.userId,
+    character_id: input.characterId,
+    tier: input.tier,
+    anomaly: input.anomaly,
+    party_size: Math.max(1, Math.min(4, Math.trunc(input.partySize))),
+    waves_cleared: Math.max(0, Math.min(5, Math.trunc(input.wavesCleared))),
+    cleared: input.cleared,
+    duration_sec: Math.max(0, Math.trunc(input.durationSec)),
+    gold_spent: Math.max(0, Math.trunc(input.goldSpent)),
+    gold_earned: Math.max(0, Math.trunc(input.goldEarned)),
+  });
+  if (error) {
+    console.warn(`[rift_runs] insert(${input.instanceId}) skipped/failed:`, error.message);
   }
 }

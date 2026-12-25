@@ -45,6 +45,23 @@ export class PartyManager {
     this.globalLookup = lookup;
   }
 
+  getPartyOf(characterId: string): {
+    readonly id: string;
+    readonly leaderId: string;
+    readonly memberIds: readonly string[];
+  } | null {
+    for (const party of this.parties.values()) {
+      if (party.memberIds.includes(characterId)) {
+        return {
+          id: party.id,
+          leaderId: party.leaderId,
+          memberIds: [...party.memberIds],
+        };
+      }
+    }
+    return null;
+  }
+
   private resolvePlayer(ctx: WorldContext, characterId: string): WorldPlayer | undefined {
     return this.globalLookup ? this.globalLookup(characterId) : ctx.players.get(characterId);
   }

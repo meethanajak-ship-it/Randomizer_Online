@@ -205,6 +205,60 @@ export class MonsterManager {
     return spawned;
   }
 
+  /** Spawns a non-respawning wave monster inside a Chaos Rift instance. */
+  spawnWaveMonster(
+    monsters: Map<string, WorldMonster>,
+    mapId: MapId,
+    monsterId: MonsterId,
+    mutation: MutationType,
+    pos: Vec2,
+    rng: Rng,
+    now: number,
+  ): WorldMonster {
+    const bounds = MAPS[mapId].bounds;
+    const x = clamp(pos.x, bounds.minX + 1.5, bounds.maxX - 1.5);
+    const z = clamp(pos.z, bounds.minZ + 1.5, bounds.maxZ - 1.5);
+    const stats = monsterInstanceStats(monsterId, mutation);
+    const resist: MonsterResist = MUTATIONS[mutation].randomResist
+      ? rollChaosResist(rng)
+      : 'none';
+    const zone: SpawnZone = {
+      monsterId,
+      center: { x: 0, z: 0 },
+      radius: 16,
+      count: 1,
+    };
+
+    const id = `rift_${monsterId}_${randomUUID().slice(0, 8)}`;
+    const spawned: WorldMonster = {
+      id,
+      monsterId,
+      zone,
+      home: { x, z },
+      mutation,
+      resist,
+      x,
+      z,
+      facing: rng() < 0.5 ? -1 : 1,
+      state: 'idle',
+      hp: stats.maxHp,
+      maxHp: stats.maxHp,
+      attackDelayMs: stats.attackDelayMs,
+      moveSpeed: stats.moveSpeed,
+      scale: stats.scale,
+      targetId: null,
+      nextAttackAt: now + 700,
+      nextAoeAt: now + 3_500,
+      activeAoeId: null,
+      wanderTarget: null,
+      nextWanderAt: now + 1_500,
+      respawnAt: null,
+      noRespawn: true,
+    };
+    monsters.set(id, spawned);
+    return spawned;
+  }
+
   toSnapshot(m: WorldMonster): MonsterSnapshot {
     return {
       id: m.id,
@@ -306,7 +360,7 @@ export class MonsterManager {
           telegraphs.delete(monster.activeAoeId);
           monster.activeAoeId = null;
         }
-        if (monster.isAdminSpawn) {
+        if (monster.isAdminSpawn || monster.noRespawn) {
           monsters.delete(monster.id);
           continue;
         }
@@ -332,21 +386,29 @@ export class MonsterManager {
         const distFromHome = distance2D(monster, monster.home);
         if (
           target.state === 'dead' ||
-          distToTarget > def.chaseRange ||
-          distFromHome > def.chaseRange + monster.zone.radius
+          (!monster.noRespawn &&
+            (distToTarget > def.chaseRange || distFromHome > def.chaseRange + monster.zone.radius))
         ) {
           monster.targetId = null;
           target = undefined;
           monster.wanderTarget = randomPointInZone(monster.zone, bounds, rng);
-          monster.hp = monster.maxHp;
+          if (!monster.noRespawn) {
+            monster.hp = monster.maxHp;
+          }
         }
       } else if (monster.targetId !== null) {
         monster.targetId = null;
       }
 
-      // Aggressive & Mini-Boss aggro scan (paused during pixel_peace)
-      if (!target && def.tier !== 'passive' && !fieldMods.monstersPassive && def.aggroRange > 0) {
-        let bestDist = def.aggroRange;
+      // Aggressive, Mini-Boss, and Rift wave aggro scan (paused during pixel_peace for overworld)
+      const isRiftWave = monster.noRespawn === true;
+      const aggroRadius = isRiftWave ? 30 : def.aggroRange;
+      if (
+        !target &&
+        (isRiftWave || (def.tier !== 'passive' && !fieldMods.monstersPassive)) &&
+        aggroRadius > 0
+      ) {
+        let bestDist = aggroRadius;
         let chosen: WorldPlayer | undefined;
         for (const candidate of players.values()) {
           if (candidate.state === 'dead') continue;

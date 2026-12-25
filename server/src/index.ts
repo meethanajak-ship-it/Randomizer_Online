@@ -9,10 +9,15 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GAME_TITLE, MAP_IDS, TICK_RATE } from '@game/shared';
 import { AntiCheatGuard } from './antiCheat.js';
-import { saveCharacterFull, updateInventoryQuantity } from './characterService.js';
+import {
+  logAuditEvent,
+  recordRiftRun,
+  saveCharacterFull,
+  updateInventoryQuantity,
+} from './characterService.js';
 import { loadConfig } from './config.js';
 import { SessionManager } from './sessionManager.js';
-import { attachSocketServer, mapRoomName, type GameIoServer } from './socket.js';
+import { attachSocketServer, type GameIoServer } from './socket.js';
 import { createSupabaseAdmin } from './supabase.js';
 import { WorldManager } from './worldManager.js';
 
@@ -23,33 +28,33 @@ const antiCheat = new AntiCheatGuard();
 
 let ioRef: GameIoServer | null = null;
 const world = new WorldManager({
-  onSnapshot: (mapId, snapshot) => {
-    ioRef?.to(mapRoomName(mapId)).emit('world:snapshot', snapshot);
+  onSnapshot: (room, snapshot) => {
+    ioRef?.to(room).emit('world:snapshot', snapshot);
   },
-  onDamage: (mapId, event) => {
-    ioRef?.to(mapRoomName(mapId)).emit('combat:damage', event);
+  onDamage: (room, event) => {
+    ioRef?.to(room).emit('combat:damage', event);
   },
-  onCastStart: (mapId, event) => {
-    ioRef?.to(mapRoomName(mapId)).emit('cast:start', event);
+  onCastStart: (room, event) => {
+    ioRef?.to(room).emit('cast:start', event);
   },
-  onCastCancel: (mapId, casterId) => {
-    ioRef?.to(mapRoomName(mapId)).emit('cast:cancel', { casterId });
+  onCastCancel: (room, casterId) => {
+    ioRef?.to(room).emit('cast:cancel', { casterId });
   },
-  onLevelUp: (mapId, event) => {
-    ioRef?.to(mapRoomName(mapId)).emit('level:up', event);
+  onLevelUp: (room, event) => {
+    ioRef?.to(room).emit('level:up', event);
   },
-  onFieldShift: (mapId, field) => {
-    ioRef?.to(mapRoomName(mapId)).emit('field:shift', field);
+  onFieldShift: (room, field) => {
+    ioRef?.to(room).emit('field:shift', field);
   },
-  onAnnounce: (mapId, announcement) => {
+  onAnnounce: (room, announcement) => {
     if (announcement.kind === 'legendary_affix') {
       ioRef?.emit('world:announce', announcement);
     } else {
-      ioRef?.to(mapRoomName(mapId)).emit('world:announce', announcement);
+      ioRef?.to(room).emit('world:announce', announcement);
     }
   },
-  onBossAoeDetonate: (mapId, event) => {
-    ioRef?.to(mapRoomName(mapId)).emit('boss:aoe_detonate', event);
+  onBossAoeDetonate: (room, event) => {
+    ioRef?.to(room).emit('boss:aoe_detonate', event);
   },
   onPartyUpdate: (socketId, party) => {
     ioRef?.to(socketId).emit('party:update', party);
@@ -60,13 +65,22 @@ const world = new WorldManager({
   onPlayerWarped: (transfer) => {
     const sock = ioRef?.sockets.sockets.get(transfer.socketId);
     if (sock) {
-      void sock.leave(mapRoomName(transfer.fromMapId));
-      void sock.join(mapRoomName(transfer.toMapId));
+      void sock.leave(transfer.fromRoom);
+      void sock.join(transfer.toRoom);
     }
-    ioRef?.to(mapRoomName(transfer.toMapId)).emit('world:snapshot', transfer.targetSnapshot);
+    ioRef?.to(transfer.toRoom).emit('world:snapshot', transfer.targetSnapshot);
     if (transfer.sourceSnapshot) {
-      ioRef?.to(mapRoomName(transfer.fromMapId)).emit('world:snapshot', transfer.sourceSnapshot);
+      ioRef?.to(transfer.fromRoom).emit('world:snapshot', transfer.sourceSnapshot);
     }
+  },
+  onRiftResult: (socketId, result) => {
+    ioRef?.to(socketId).emit('rift:result', result);
+  },
+  onAuditLog: (entry) => {
+    void logAuditEvent(supabaseAdmin, entry);
+  },
+  onRiftRunRecorded: (record) => {
+    void recordRiftRun(supabaseAdmin, record);
   },
   onSelfUpdate: (socketId, state) => {
     ioRef?.to(socketId).emit('self:update', state);
@@ -99,6 +113,7 @@ app.get('/health', (_req, res) => {
     maps: MAP_IDS,
     onlineUsers: sessions.onlineCount(),
     playersInWorld: world.playerCount(),
+    activeRifts: world.activeRiftCount(),
     fieldEvent: world.getFieldState().current,
     antiCheatKicks: antiCheat.getTotalKicks(),
     tickRate: TICK_RATE,

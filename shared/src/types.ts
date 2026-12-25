@@ -325,6 +325,7 @@ export const NPC_IDS = [
   'npc_armor_tailor',
   'npc_blacksmith',
   'npc_quest_guild',
+  'npc_rift_warden',
   'npc_rift_merchant',
 ] as const;
 export type NpcId = (typeof NPC_IDS)[number];
@@ -335,6 +336,7 @@ export type NpcRole =
   | 'armor_shop'
   | 'blacksmith'
   | 'quest_master'
+  | 'rift_warden'
   | 'general_shop';
 
 export const MUTATION_TYPES = ['none', 'golden', 'giant', 'berserk', 'chaos'] as const;
@@ -388,8 +390,29 @@ export const MAP_IDS = [
   'scifi_citadel_03',
   'demon_abyss_04',
   'retro_arcade_05',
+  'chaos_rift_arena',
 ] as const;
 export type MapId = (typeof MAP_IDS)[number];
+
+export const OVERWORLD_MAP_IDS = [
+  'starter_town_00',
+  'rift_nexus_01',
+  'cyber_shrine_02',
+  'scifi_citadel_03',
+  'demon_abyss_04',
+  'retro_arcade_05',
+] as const;
+
+export const RIFT_TIER_IDS = ['tier_1', 'tier_2', 'tier_3'] as const;
+export type RiftTierId = (typeof RIFT_TIER_IDS)[number];
+
+export const RIFT_ANOMALY_IDS = [
+  'golden_rift',
+  'mutated_surge',
+  'overclock_rift',
+  'crit_frenzy',
+] as const;
+export type RiftAnomalyId = (typeof RIFT_ANOMALY_IDS)[number];
 
 export const WARP_PORTAL_IDS = [
   'portal_town_to_nexus',
@@ -970,6 +993,78 @@ export interface FieldState {
   nextShiftAt: number;
 }
 
+export interface RiftRewardItem {
+  readonly itemId: ItemId;
+  readonly quantity: number;
+}
+
+export interface RiftTierDef {
+  readonly id: RiftTierId;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly description: string;
+  readonly minBaseLevel: number;
+  readonly entryGoldCost: number;
+  readonly waveMonsterCount: number;
+  readonly extraMutationChance: number;
+  readonly wavePool: readonly MonsterId[];
+  readonly bossPool: readonly MonsterId[];
+  readonly rewardGold: number;
+  readonly rewardBaseExp: number;
+  readonly rewardJobExp: number;
+  readonly rewardItems: readonly RiftRewardItem[];
+  readonly announceServerClear: boolean;
+}
+
+export interface RiftAnomalyDef {
+  readonly id: RiftAnomalyId;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly description: string;
+  readonly color: string;
+  readonly goldMultiplier: number;
+  readonly expMultiplier: number;
+  readonly extraMutationBonus: number;
+  readonly critBonus: number;
+  readonly castTimeMultiplier: number;
+  readonly playerAttackDelayMultiplier: number;
+}
+
+export type RiftRunStatus = 'preparing' | 'active' | 'cleared' | 'failed';
+
+export interface RiftRewardSummary {
+  readonly gold: number;
+  readonly baseExp: number;
+  readonly jobExp: number;
+  readonly items: readonly RiftRewardItem[];
+}
+
+export interface RiftStatusSnapshot {
+  readonly instanceId: string;
+  readonly tier: RiftTierId;
+  readonly anomaly: RiftAnomalyId;
+  readonly wave: number;
+  readonly maxWaves: number;
+  readonly monstersRemaining: number;
+  readonly totalWaveMonsters: number;
+  readonly startedAt: number;
+  readonly expiresAt: number;
+  readonly nextWaveAt: number | null;
+  readonly status: RiftRunStatus;
+  readonly rewardSummary: RiftRewardSummary | null;
+}
+
+export interface RiftCompletionEvent {
+  readonly instanceId: string;
+  readonly tier: RiftTierId;
+  readonly anomaly: RiftAnomalyId;
+  readonly cleared: boolean;
+  readonly wavesCleared: number;
+  readonly durationSec: number;
+  readonly reward: RiftRewardSummary | null;
+  readonly reason: string;
+}
+
 export interface WorldSnapshot {
   tick: number;
   serverTime: number;
@@ -979,6 +1074,7 @@ export interface WorldSnapshot {
   drops: GroundDropSnapshot[];
   telegraphs: BossTelegraphSnapshot[];
   field: FieldState;
+  rift?: RiftStatusSnapshot | null;
 }
 
 /** Private state sent only to the owning client. */
@@ -1181,6 +1277,11 @@ export interface ClientToServerEvents {
   'quest:accept': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;
   'quest:claim': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;
   'job:advance': (payload: { targetJob: JobId }, ack: Ack<SelfState>) => void;
+  'rift:enter': (
+    payload: { tier: RiftTierId; mode: 'solo' | 'party' },
+    ack: Ack<RiftStatusSnapshot>,
+  ) => void;
+  'rift:leave': (ack: Ack<{ mapId: MapId }>) => void;
   'chat:send': (payload: { text: string }) => void;
   'player:respawn': () => void;
 }
@@ -1198,6 +1299,7 @@ export interface ServerToClientEvents {
   'party:update': (party: PartyState | null) => void;
   'party:invite': (invite: PartyInviteEvent) => void;
   'boss:aoe_detonate': (event: BossAoeDetonateEvent) => void;
+  'rift:result': (result: RiftCompletionEvent) => void;
   'session:kicked': (payload: { reason: 'duplicate_login' | 'banned' | 'server_shutdown' }) => void;
   'error:notice': (payload: { code: NoticeCode; message: string }) => void;
 }
@@ -1238,3 +1340,7 @@ export const isFieldEventId = (value: unknown): value is FieldEventId =>
   includes(FIELD_EVENT_IDS, value);
 export const isAffixId = (value: unknown): value is AffixId => includes(AFFIX_IDS, value);
 export const isAffixTier = (value: unknown): value is AffixTier => includes(AFFIX_TIERS, value);
+export const isRiftTierId = (value: unknown): value is RiftTierId =>
+  includes(RIFT_TIER_IDS, value);
+export const isRiftAnomalyId = (value: unknown): value is RiftAnomalyId =>
+  includes(RIFT_ANOMALY_IDS, value);

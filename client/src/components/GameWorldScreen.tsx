@@ -29,6 +29,8 @@ import type {
   NpcId,
   PartyInviteEvent,
   PartyState,
+  RiftCompletionEvent,
+  RiftStatusSnapshot,
   SelfState,
   SkillId,
   Vec2,
@@ -69,6 +71,8 @@ import { JobAdvanceModal } from './JobAdvanceModal';
 import { NpcShopModal } from './NpcShopModal';
 import { PartyPanel } from './PartyPanel';
 import { QuestMiniTracker, QuestPanel } from './QuestPanel';
+import { RiftDungeonModal } from './RiftDungeonModal';
+import { RiftHudOverlay } from './RiftHudOverlay';
 import { SettingsModal, type AccountInfo } from './SettingsModal';
 import { SkillTreeModal } from './SkillTreeModal';
 import { StatusChaosModal } from './StatusChaosModal';
@@ -218,6 +222,12 @@ export function GameWorldScreen({
   const [skillTreeOpen, setSkillTreeOpen] = useState<boolean>(false);
   const [questOpen, setQuestOpen] = useState<boolean>(false);
   const [jobAdvanceOpen, setJobAdvanceOpen] = useState<boolean>(false);
+  const [riftModalOpen, setRiftModalOpen] = useState<boolean>(false);
+  const [riftStatus, setRiftStatus] = useState<RiftStatusSnapshot | null>(
+    initialSnapshot?.rift ?? null,
+  );
+  const [riftResult, setRiftResult] = useState<RiftCompletionEvent | null>(null);
+  const [leavingRift, setLeavingRift] = useState<boolean>(false);
   const [gmToolsOpen, setGmToolsOpen] = useState<boolean>(false);
   const [partyState, setPartyState] = useState<PartyState | null>(null);
   const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInviteEvent | null>(null);
@@ -332,6 +342,7 @@ export function GameWorldScreen({
     setSkillTreeOpen(false);
     setQuestOpen(false);
     setJobAdvanceOpen(false);
+    setRiftModalOpen(false);
     setSettingsOpen(false);
   }, []);
 
@@ -426,9 +437,14 @@ export function GameWorldScreen({
             setInventoryOpen(false);
             setSkillTreeOpen(false);
             setJobAdvanceOpen(false);
+            setRiftModalOpen(false);
             if (npc.role === 'quest_master') {
               setActiveShopNpcId(null);
               setQuestOpen(true);
+            } else if (npc.role === 'rift_warden') {
+              setActiveShopNpcId(null);
+              setQuestOpen(false);
+              setRiftModalOpen(true);
             } else {
               setQuestOpen(false);
               setActiveShopNpcId(npcId);
@@ -626,6 +642,7 @@ export function GameWorldScreen({
       }
       engineRef.current?.pushSnapshot(snapshot);
       setOnlineInMap(snapshot.players.length);
+      setRiftStatus(snapshot.rift ?? null);
 
       // Trigger warning SFX once for each newly spawned Boss AoE telegraph
       const currentTelegraphs = snapshot.telegraphs ?? [];
@@ -790,6 +807,11 @@ export function GameWorldScreen({
       setPendingPartyInvite(invite);
     };
 
+    const handleRiftResult = (result: RiftCompletionEvent): void => {
+      soundEngine.play(result.cleared ? 'legendary' : 'bossWarn');
+      setRiftResult(result);
+    };
+
     const handleChat = (message: ChatMessage): void => {
       setChatHistory((prev) => [...prev.slice(-(MAX_CHAT_HISTORY - 1)), message]);
       setActiveBubbles((prev) => ({
@@ -819,6 +841,7 @@ export function GameWorldScreen({
     socket.on('boss:aoe_detonate', handleBossAoeDetonate);
     socket.on('party:update', handlePartyUpdate);
     socket.on('party:invite', handlePartyInvite);
+    socket.on('rift:result', handleRiftResult);
     socket.on('chat:message', handleChat);
     socket.on('error:notice', handleNotice);
 
@@ -833,6 +856,7 @@ export function GameWorldScreen({
       socket.off('boss:aoe_detonate', handleBossAoeDetonate);
       socket.off('party:update', handlePartyUpdate);
       socket.off('party:invite', handlePartyInvite);
+      socket.off('rift:result', handleRiftResult);
       socket.off('chat:message', handleChat);
       socket.off('error:notice', handleNotice);
     };
@@ -998,6 +1022,8 @@ export function GameWorldScreen({
           closeAllModals();
           if (NPCS[nearNpc].role === 'quest_master') {
             setQuestOpen(true);
+          } else if (NPCS[nearNpc].role === 'rift_warden') {
+            setRiftModalOpen(true);
           } else {
             setActiveShopNpcId(nearNpc);
           }
@@ -1025,6 +1051,7 @@ export function GameWorldScreen({
           skillTreeOpen ||
           questOpen ||
           jobAdvanceOpen ||
+          riftModalOpen ||
           settingsOpen
         ) {
           closeAllModals();
@@ -1043,6 +1070,7 @@ export function GameWorldScreen({
         skillTreeOpen ||
         questOpen ||
         jobAdvanceOpen ||
+        riftModalOpen ||
         settingsOpen
       )
         return;
@@ -1117,6 +1145,7 @@ export function GameWorldScreen({
     skillTreeOpen,
     questOpen,
     jobAdvanceOpen,
+    riftModalOpen,
     settingsOpen,
     closeAllModals,
     toggleMute,
@@ -1319,11 +1348,15 @@ export function GameWorldScreen({
                     ? '⚒️'
                     : def.role === 'quest_master'
                       ? '📜'
-                      : '🏪';
+                      : def.role === 'rift_warden'
+                        ? '🌀'
+                        : '🏪';
           const badgeClass =
             def.role === 'quest_master'
               ? 'border-amber-300 bg-amber-950/90 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
-              : def.role === 'potion_shop'
+              : def.role === 'rift_warden'
+                ? 'border-fuchsia-400 bg-fuchsia-950/90 text-fuchsia-200 shadow-[0_0_18px_rgba(217,70,239,0.5)]'
+                : def.role === 'potion_shop'
                 ? 'border-emerald-400/80 bg-emerald-950/90 text-emerald-200'
                 : def.role === 'weapon_shop'
                   ? 'border-rose-400/80 bg-rose-950/90 text-rose-200'
@@ -1639,6 +1672,40 @@ export function GameWorldScreen({
           socket={socket}
           selfState={selfState}
           onClose={() => setJobAdvanceOpen(false)}
+        />
+      )}
+
+      {riftModalOpen && (
+        <RiftDungeonModal
+          socket={socket}
+          selfState={selfState}
+          party={partyState}
+          onClose={() => setRiftModalOpen(false)}
+        />
+      )}
+
+      {(riftStatus !== null || riftResult !== null) && (
+        <RiftHudOverlay
+          rift={riftStatus}
+          result={riftResult}
+          approxServerNow={approxServerNow}
+          leaving={leavingRift}
+          onLeaveRift={() => {
+            if (leavingRift) return;
+            setLeavingRift(true);
+            void requestWithAck<{ mapId: MapId }>((ack) => socket.emit('rift:leave', ack)).then(
+              (res) => {
+                setLeavingRift(false);
+                if (!res.ok) {
+                  setNotice(res.error);
+                } else {
+                  setRiftResult(null);
+                  setRiftStatus(null);
+                }
+              },
+            );
+          }}
+          onDismissResult={() => setRiftResult(null)}
         />
       )}
 

@@ -14,9 +14,12 @@ import {
   ITEMS,
   JOBS,
   MAPS,
+  MAX_BASE_LEVEL,
+  MAX_JOB_LEVEL,
   MONSTERS,
   MUTATIONS,
   PICKUP_RANGE,
+  RIFT_ANOMALIES,
   TICK_MS,
   WARP_COOLDOWN_MS,
   WARP_PORTALS,
@@ -27,6 +30,7 @@ import {
   computeDerivedStats,
   distance2D,
   jobExpToNext,
+  statPointsForLevel,
 } from '@game/shared';
 import type { Rng } from '@game/shared';
 import type {
@@ -52,6 +56,9 @@ import type {
   PlayerSnapshot,
   QuestId,
   QuestProgressMap,
+  RiftAnomalyId,
+  RiftRewardItem,
+  RiftStatusSnapshot,
   SelfState,
   SellJunkResult,
   SkillId,
@@ -102,6 +109,8 @@ export class GameLoop {
   private readonly questService = new QuestService();
   private readonly partyManager: PartyManager;
   private readonly ctx: WorldContext;
+  private readonly riftAnomaly: RiftAnomalyId | null;
+  private readonly riftStatusProvider: (() => RiftStatusSnapshot | null) | null;
 
   private tickCount = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -114,12 +123,16 @@ export class GameLoop {
       readonly rng?: Rng;
       readonly now?: number;
       readonly partyManager?: PartyManager;
+      readonly riftAnomaly?: RiftAnomalyId | null;
+      readonly riftStatusProvider?: (() => RiftStatusSnapshot | null) | null;
     },
   ) {
     this.mapId = options?.mapId ?? DEFAULT_MAP_ID;
     this.callbacks = callbacks;
     this.rng = options?.rng ?? Math.random;
     this.partyManager = options?.partyManager ?? new PartyManager();
+    this.riftAnomaly = options?.riftAnomaly ?? null;
+    this.riftStatusProvider = options?.riftStatusProvider ?? null;
     const now = options?.now ?? Date.now();
     this.lastAutoSaveAt = now;
     this.fieldEventManager = new FieldEventManager(this.rng, now);
@@ -208,7 +221,7 @@ export class GameLoop {
     const equipped = player.inventory
       .filter((entry) => entry.equipped)
       .map((entry) => ({ itemId: entry.itemId, upgradeLevel: entry.upgradeLevel }));
-    player.derived = computeDerivedStats({
+    const computed = computeDerivedStats({
       job: player.job,
       stats: player.stats,
       baseLevel: player.baseLevel,
@@ -217,6 +230,19 @@ export class GameLoop {
       fieldEvent: this.fieldEventManager.getState().current,
       skillLevels: player.skillLevels,
     });
+
+    if (this.riftAnomaly) {
+      const anomaly = RIFT_ANOMALIES[this.riftAnomaly];
+      player.derived = {
+        ...computed,
+        crit: clamp(computed.crit + anomaly.critBonus, 0, 100),
+        attackDelayMs: Math.max(120, Math.round(computed.attackDelayMs * anomaly.playerAttackDelayMultiplier)),
+        castTimeMultiplier: Math.max(0.15, computed.castTimeMultiplier * anomaly.castTimeMultiplier),
+      };
+    } else {
+      player.derived = computed;
+    }
+
     player.hp = clamp(player.hp, 0, player.derived.maxHp);
     player.sp = clamp(player.sp, 0, player.derived.maxSp);
   }
@@ -281,10 +307,13 @@ export class GameLoop {
   }
 
   toPersistPayload(player: WorldPlayer): CharacterPersistPayload {
+    // Players inside transient Chaos Rift instances always persist to Starter Town safely.
+    const persistInTown = this.mapId === 'chaos_rift_arena';
+    const safeSpawn = MAPS[DEFAULT_MAP_ID].playerSpawn;
     return {
       characterId: player.characterId,
       job: player.job,
-      mapId: this.mapId,
+      mapId: persistInTown ? DEFAULT_MAP_ID : this.mapId,
       baseLevel: player.baseLevel,
       jobLevel: player.jobLevel,
       baseExp: player.baseExp,
@@ -300,8 +329,8 @@ export class GameLoop {
       chaosAffix: player.chaosAffix,
       pendingAffix: player.pendingAffix,
       hotbar: player.hotbar,
-      x: player.x,
-      z: player.z,
+      x: persistInTown ? safeSpawn.x : player.x,
+      z: persistInTown ? safeSpawn.z : player.z,
       inventory: player.inventory.map((item) => ({ ...item })),
     };
   }
@@ -692,6 +721,107 @@ export class GameLoop {
     return true;
   }
 
+  /** Spawns a wave monster inside a Chaos Rift instance (does not respawn). */
+  spawnRiftWaveMonster(
+    monsterId: MonsterId,
+    mutation: MutationType,
+    pos: Vec2,
+    now: number = Date.now(),
+  ): WorldMonster {
+    return this.monsterManager.spawnWaveMonster(
+      this.monsters,
+      this.mapId,
+      monsterId,
+      mutation,
+      pos,
+      this.rng,
+      now,
+    );
+  }
+
+  countAliveMonsters(): number {
+    let alive = 0;
+    for (const m of this.monsters.values()) {
+      if (m.state !== 'dead') alive += 1;
+    }
+    return alive;
+  }
+
+  getPlayers(): readonly WorldPlayer[] {
+    return Array.from(this.players.values());
+  }
+
+  /** Grants Chaos Rift clear rewards (Gold, Base/Job EXP with Level-Up, and Items) + Auto-Save. */
+  grantRiftClearRewards(
+    player: WorldPlayer,
+    gold: number,
+    baseExpGain: number,
+    jobExpGain: number,
+    items: readonly RiftRewardItem[],
+    now: number = Date.now(),
+  ): void {
+    player.gold += Math.max(0, Math.floor(gold));
+    player.baseExp += Math.max(0, Math.floor(baseExpGain));
+    player.jobExp += Math.max(0, Math.floor(jobExpGain));
+
+    let leveledBase = false;
+    while (player.baseLevel < MAX_BASE_LEVEL && player.baseExp >= baseExpToNext(player.baseLevel)) {
+      player.baseExp -= baseExpToNext(player.baseLevel);
+      player.baseLevel += 1;
+      player.statusPoints += statPointsForLevel(player.baseLevel);
+      leveledBase = true;
+    }
+
+    let leveledJob = false;
+    while (player.jobLevel < MAX_JOB_LEVEL && player.jobExp >= jobExpToNext(player.jobLevel)) {
+      player.jobExp -= jobExpToNext(player.jobLevel);
+      player.jobLevel += 1;
+      player.skillPoints += 1;
+      leveledJob = true;
+    }
+
+    for (const reward of items) {
+      const def = ITEMS[reward.itemId];
+      const existing = player.inventory.find((entry) => entry.itemId === reward.itemId);
+      if (existing) {
+        existing.quantity = Math.min(def.maxStack, existing.quantity + reward.quantity);
+      } else {
+        player.inventory.push({
+          itemId: reward.itemId,
+          quantity: Math.min(def.maxStack, reward.quantity),
+          equipped: false,
+          upgradeLevel: 0,
+        });
+      }
+    }
+
+    this.recomputeDerived(player);
+    if (leveledBase) {
+      player.hp = player.derived.maxHp;
+      player.sp = player.derived.maxSp;
+      this.callbacks.onLevelUp?.(this.mapId, {
+        characterId: player.characterId,
+        kind: 'base',
+        level: player.baseLevel,
+        x: player.x,
+        z: player.z,
+      });
+    }
+    if (leveledJob) {
+      this.callbacks.onLevelUp?.(this.mapId, {
+        characterId: player.characterId,
+        kind: 'job',
+        level: player.jobLevel,
+        x: player.x,
+        z: player.z,
+      });
+    }
+
+    this.callbacks.onSaveCharacter?.(this.toPersistPayload(player), 'rift');
+    this.callbacks.onSelfUpdate?.(player.socketId, this.toSelfState(player));
+    void now;
+  }
+
   /** GM helper: removes all GM-spawned extra monsters from this map. */
   clearGmSpawns(): number {
     let removed = 0;
@@ -841,6 +971,7 @@ export class GameLoop {
       drops,
       telegraphs,
       field: this.fieldEventManager.getState(),
+      rift: this.riftStatusProvider ? this.riftStatusProvider() : null,
     };
   }
 

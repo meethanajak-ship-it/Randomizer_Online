@@ -648,3 +648,126 @@ export function buildRetroArcadeScene(scene: THREE.Scene): RiftNexusEnvironment 
     },
   );
 }
+
+/**
+ * Instanced Dungeon Map: Chaos Rift Arena (`chaos_rift_arena`)
+ * Drop-in Art Pass paths:
+ *   - client/public/assets/maps/chaos_rift_floor.png
+ *   - client/public/assets/models/rift_obelisk.glb
+ */
+export function buildChaosRiftArenaScene(scene: THREE.Scene): RiftNexusEnvironment {
+  const groundTex = createTiledGridTexture('#0b0720', '#181038', '#120b2c', '#a855f7', 16);
+  return createThemedRealmBase(
+    scene,
+    'chaos_rift_arena',
+    {
+      sky: new THREE.Color('#13072b'),
+      fog: new THREE.Color('#1d0c3d'),
+      fogDensity: 0.013,
+      sunColor: new THREE.Color('#e9d5ff'),
+      sunIntensity: 1.85,
+      sunOffset: new THREE.Vector3(18, 30, 14),
+      hemiSky: new THREE.Color('#c084fc'),
+      hemiGround: new THREE.Color('#1e1b4b'),
+      hemiIntensity: 0.9,
+      neonEmissive: 1.8,
+      pointLightScale: 0.9,
+    },
+    {
+      sky: new THREE.Color('#060211'),
+      fog: new THREE.Color('#0d0521'),
+      fogDensity: 0.017,
+      sunColor: new THREE.Color('#38f6ff'),
+      sunIntensity: 1.25,
+      sunOffset: new THREE.Vector3(-18, 26, 14),
+      hemiSky: new THREE.Color('#7c3aed'),
+      hemiGround: new THREE.Color('#09090b'),
+      hemiIntensity: 0.72,
+      neonEmissive: 2.5,
+      pointLightScale: 1.0,
+    },
+    groundTex,
+    '#0b051c',
+    ({ group, trackGeo, trackMat, neonMaterials, accentLights, floatingMeshes }) => {
+      const obsidianMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: '#1e1b4b', roughness: 0.75, flatShading: true }),
+      );
+      const riftCyanMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#38f6ff',
+          emissive: new THREE.Color('#06b6d4'),
+          emissiveIntensity: 1.8,
+          roughness: 0.2,
+        }),
+      );
+      const riftVioletMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#d946ef',
+          emissive: new THREE.Color('#a21caf'),
+          emissiveIntensity: 1.7,
+          roughness: 0.2,
+        }),
+      );
+      const goldRuneMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#fbbf24',
+          emissive: new THREE.Color('#f59e0b'),
+          emissiveIntensity: 1.4,
+          roughness: 0.25,
+        }),
+      );
+      neonMaterials.push(riftCyanMat, riftVioletMat, goldRuneMat);
+
+      // Concentric glowing dimensional summoning rings on the arena floor
+      const innerRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(4.2, 4.7, 32)), riftCyanMat);
+      innerRing.rotation.x = -Math.PI / 2;
+      innerRing.position.set(0, 0.06, 0);
+      group.add(innerRing);
+
+      const outerRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(15.2, 16.0, 8)), riftVioletMat);
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.position.set(0, 0.06, 0);
+      group.add(outerRing);
+
+      // 8 Octagonal Rift Obelisks & floating dimensional crystals around perimeter
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const ox = Math.cos(angle) * 16.8;
+        const oz = Math.sin(angle) * 16.8;
+
+        const pillar = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.65, 1.1, 6.2, 6)),
+          obsidianMat,
+        );
+        pillar.position.set(ox, 3.1, oz);
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
+        group.add(pillar);
+
+        const crystal = new THREE.Mesh(
+          trackGeo(new THREE.OctahedronGeometry(0.85, 0)),
+          i % 2 === 0 ? riftCyanMat : riftVioletMat,
+        );
+        crystal.position.set(ox, 7.2, oz);
+        group.add(crystal);
+        floatingMeshes.push({ mesh: crystal, baseY: 7.2, phase: i * 0.85 });
+      }
+
+      // Floating Multiverse Rift Core high above center North
+      const core = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(1.4, 0)), goldRuneMat);
+      core.position.set(0, 9.5, -14);
+      group.add(core);
+      floatingMeshes.push({ mesh: core, baseY: 9.5, phase: 0.4 });
+
+      const centerLight = new THREE.PointLight('#a855f7', 16, 28, 1.5);
+      centerLight.position.set(0, 6.0, 0);
+      group.add(centerLight);
+      accentLights.push({ light: centerLight, baseIntensity: 16 });
+
+      const northLight = new THREE.PointLight('#38f6ff', 12, 22, 1.6);
+      northLight.position.set(0, 5.5, -12);
+      group.add(northLight);
+      accentLights.push({ light: northLight, baseIntensity: 12 });
+    },
+  );
+}

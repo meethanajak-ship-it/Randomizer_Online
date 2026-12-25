@@ -72,6 +72,7 @@ export interface WorldMonster {
   nextWanderAt: number;
   respawnAt: number | null;
   readonly isAdminSpawn?: boolean;
+  readonly noRespawn?: boolean;
 }
 
 export interface WorldTelegraph {
@@ -151,6 +152,7 @@ export type SaveReason =
   | 'quest'
   | 'job_advance'
   | 'warp'
+  | 'rift'
   | 'respawn'
   | 'disconnect';
 

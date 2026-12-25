@@ -1,26 +1,41 @@
 /**
- * WorldManager (Phase 8): orchestrates multiple authoritative 20Hz map loops
- * (`rift_nexus_01`, `cyber_shrine_02`) with a shared cross-map PartyManager,
- * seamless Warp Portal transfers, and global player lookup for GM commands.
+ * WorldManager: orchestrates all overworld 20Hz map loops (`OVERWORLD_MAP_IDS`)
+ * AND instanced Chaos Rift Dungeon loops (`RiftManager`) with a shared cross-map
+ * PartyManager, seamless Warp Portal & Rift transfers, and global player lookup.
  */
-import { DEFAULT_MAP_ID, MAPS, MAP_IDS, WARP_PORTALS } from '@game/shared';
+import {
+  DEFAULT_MAP_ID,
+  MAPS,
+  OVERWORLD_MAP_IDS,
+  RIFT_TIERS,
+  WARP_PORTALS,
+} from '@game/shared';
 import type { Rng } from '@game/shared';
 import type {
   AckResult,
   AffixChoice,
+  BossAoeDetonateEvent,
+  CastEvent,
   ChaosAffix,
+  DamageEvent,
   DiceResult,
   FieldEventId,
   FieldState,
   HotbarSlot,
   ItemId,
   JobId,
+  LevelUpEvent,
   MapId,
   MonsterId,
   MoveDirIntent,
   MutationType,
+  NoticeCode,
+  PartyInviteEvent,
   PartyState,
   QuestId,
+  RiftCompletionEvent,
+  RiftStatusSnapshot,
+  RiftTierId,
   SelfState,
   SellJunkResult,
   SkillId,
@@ -32,14 +47,25 @@ import type {
   WorldAnnouncement,
   WorldSnapshot,
 } from '@game/shared';
-import type { CharacterPersistPayload } from './characterService.js';
+import type {
+  AuditLogInput,
+  CharacterPersistPayload,
+  RiftRunRecordInput,
+} from './characterService.js';
 import { GameLoop } from './gameLoop.js';
 import { PartyManager } from './partyManager.js';
-import type { ChatResult, WorldCallbacks, WorldPlayer } from './worldTypes.js';
+import { RiftManager } from './riftManager.js';
+import type { ChatResult, SaveReason, WorldCallbacks, WorldPlayer } from './worldTypes.js';
 
-export interface PlayerWarpTransfer {
+export function mapRoomName(mapId: MapId): string {
+  return `map:${mapId}`;
+}
+
+export interface PlayerRoomTransfer {
   readonly characterId: string;
   readonly socketId: string;
+  readonly fromRoom: string;
+  readonly toRoom: string;
   readonly fromMapId: MapId;
   readonly toMapId: MapId;
   readonly selfState: SelfState;
@@ -47,15 +73,34 @@ export interface PlayerWarpTransfer {
   readonly sourceSnapshot: WorldSnapshot | null;
 }
 
-export interface WorldManagerCallbacks extends Omit<WorldCallbacks, 'onPlayerWarp'> {
-  readonly onPlayerWarped?: (transfer: PlayerWarpTransfer) => void;
+export interface WorldManagerCallbacks {
+  readonly onSnapshot: (room: string, snapshot: WorldSnapshot) => void;
+  readonly onDamage?: (room: string, event: DamageEvent) => void;
+  readonly onCastStart?: (room: string, event: CastEvent) => void;
+  readonly onCastCancel?: (room: string, casterId: string) => void;
+  readonly onLevelUp?: (room: string, event: LevelUpEvent) => void;
+  readonly onFieldShift?: (room: string, field: FieldState) => void;
+  readonly onAnnounce?: (room: string, announcement: WorldAnnouncement) => void;
+  readonly onBossAoeDetonate?: (room: string, event: BossAoeDetonateEvent) => void;
+  readonly onPartyUpdate?: (socketId: string, party: PartyState | null) => void;
+  readonly onPartyInvite?: (socketId: string, invite: PartyInviteEvent) => void;
+  readonly onPlayerWarped?: (transfer: PlayerRoomTransfer) => void;
+  readonly onRiftResult?: (socketId: string, result: RiftCompletionEvent) => void;
+  readonly onAuditLog?: (entry: AuditLogInput) => void;
+  readonly onRiftRunRecorded?: (record: RiftRunRecordInput) => void;
+  readonly onSelfUpdate?: (socketId: string, state: SelfState) => void;
+  readonly onNotice?: (socketId: string, code: NoticeCode, message: string) => void;
+  readonly onInventoryChanged?: (characterId: string, itemId: ItemId, quantity: number) => void;
+  readonly onSaveCharacter?: (payload: CharacterPersistPayload, reason: SaveReason) => void;
 }
 
 export class WorldManager {
   private readonly maps = new Map<MapId, GameLoop>();
   private readonly playerMap = new Map<string, MapId>();
   private readonly partyManager = new PartyManager();
+  private readonly riftManager: RiftManager;
   private readonly callbacks: WorldManagerCallbacks;
+  private riftTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     callbacks: WorldManagerCallbacks,
@@ -65,35 +110,82 @@ export class WorldManager {
     this.partyManager.setGlobalLookup((characterId) => this.getPlayer(characterId));
 
     const now = options?.now ?? Date.now();
-    for (const mapId of MAP_IDS) {
-      const loop = new GameLoop(
-        {
-          ...callbacks,
-          onPlayerWarp: (player, portalId) => {
-            this.warpPlayer(player.characterId, portalId, Date.now());
-          },
-        },
-        {
-          mapId,
-          rng: options?.rng,
-          now,
-          partyManager: this.partyManager,
-        },
-      );
+    for (const mapId of OVERWORLD_MAP_IDS) {
+      const room = mapRoomName(mapId);
+      const loop = new GameLoop(this.createRoomBoundCallbacks(room, true), {
+        mapId,
+        rng: options?.rng,
+        now,
+        partyManager: this.partyManager,
+      });
       this.maps.set(mapId, loop);
     }
+
+    this.riftManager = new RiftManager(
+      {
+        createLoopCallbacks: (room) => this.createRoomBoundCallbacks(room, false),
+        onRiftResult: (socketId, result) => this.callbacks.onRiftResult?.(socketId, result),
+        onAuditLog: (entry) => this.callbacks.onAuditLog?.(entry),
+        onRiftRunRecorded: (record) => this.callbacks.onRiftRunRecorded?.(record),
+        onGlobalAnnounce: (message, at) => this.announceGlobal('legendary_affix', message, at),
+        onAutoEvictToTown: (characterId, at) => {
+          this.leaveRift(characterId, at);
+        },
+      },
+      this.partyManager,
+      options?.rng,
+    );
+  }
+
+  private createRoomBoundCallbacks(room: string, allowPortals: boolean): WorldCallbacks {
+    return {
+      onSnapshot: (_mapId, snapshot) => this.callbacks.onSnapshot(room, snapshot),
+      onDamage: (_mapId, event) => this.callbacks.onDamage?.(room, event),
+      onCastStart: (_mapId, event) => this.callbacks.onCastStart?.(room, event),
+      onCastCancel: (_mapId, casterId) => this.callbacks.onCastCancel?.(room, casterId),
+      onLevelUp: (_mapId, event) => this.callbacks.onLevelUp?.(room, event),
+      onFieldShift: (_mapId, field) => this.callbacks.onFieldShift?.(room, field),
+      onAnnounce: (_mapId, ann) => this.callbacks.onAnnounce?.(room, ann),
+      onBossAoeDetonate: (_mapId, ev) => this.callbacks.onBossAoeDetonate?.(room, ev),
+      onPartyUpdate: (socketId, party) => this.callbacks.onPartyUpdate?.(socketId, party),
+      onPartyInvite: (socketId, invite) => this.callbacks.onPartyInvite?.(socketId, invite),
+      onPlayerWarp: allowPortals
+        ? (player, portalId) => {
+            this.warpPlayer(player.characterId, portalId, Date.now());
+          }
+        : undefined,
+      onSelfUpdate: (socketId, state) => this.callbacks.onSelfUpdate?.(socketId, state),
+      onNotice: (socketId, code, message) => this.callbacks.onNotice?.(socketId, code, message),
+      onInventoryChanged: (charId, itemId, qty) =>
+        this.callbacks.onInventoryChanged?.(charId, itemId, qty),
+      onSaveCharacter: (payload, reason) => this.callbacks.onSaveCharacter?.(payload, reason),
+    };
   }
 
   start(): void {
     for (const loop of this.maps.values()) loop.start();
+    if (this.riftTimer === null) {
+      this.riftTimer = setInterval(() => {
+        this.riftManager.stepAll(Date.now());
+      }, 50);
+    }
   }
 
   stop(): void {
     for (const loop of this.maps.values()) loop.stop();
+    if (this.riftTimer !== null) {
+      clearInterval(this.riftTimer);
+      this.riftTimer = null;
+    }
   }
 
   stepAll(now: number = Date.now()): void {
     for (const loop of this.maps.values()) loop.step(now);
+    this.riftManager.stepAll(now);
+  }
+
+  activeRiftCount(): number {
+    return this.riftManager.activeInstanceCount();
   }
 
   getMap(mapId: MapId): GameLoop {
@@ -103,17 +195,28 @@ export class WorldManager {
   }
 
   getPlayerMapId(characterId: string): MapId | null {
+    if (this.riftManager.getInstanceForPlayer(characterId)) {
+      return 'chaos_rift_arena';
+    }
     return this.playerMap.get(characterId) ?? null;
   }
 
+  getPlayerRoom(characterId: string): string | null {
+    const riftRoom = this.riftManager.getPlayerRoom(characterId);
+    if (riftRoom) return riftRoom;
+    const mapId = this.playerMap.get(characterId);
+    return mapId ? mapRoomName(mapId) : null;
+  }
+
   getPlayerLoop(characterId: string): GameLoop | null {
+    const riftLoop = this.riftManager.getPlayerLoop(characterId);
+    if (riftLoop) return riftLoop;
     const mapId = this.playerMap.get(characterId);
     return mapId ? this.getMap(mapId) : null;
   }
 
   getPlayer(characterId: string): WorldPlayer | undefined {
-    const loop = this.getPlayerLoop(characterId);
-    return loop?.getPlayer(characterId);
+    return this.getPlayerLoop(characterId)?.getPlayer(characterId);
   }
 
   findPlayerByName(name: string): { readonly mapId: MapId; readonly player: WorldPlayer } | null {
@@ -121,17 +224,28 @@ export class WorldManager {
       const found = loop.findPlayerByName(name);
       if (found) return { mapId, player: found };
     }
+    for (const inst of this.riftManager.getAllInstances()) {
+      const found = inst.loop.findPlayerByName(name);
+      if (found) return { mapId: 'chaos_rift_arena', player: found };
+    }
     return null;
   }
 
   playerCount(): number {
-    return this.playerMap.size;
+    let riftPlayers = 0;
+    for (const inst of this.riftManager.getAllInstances()) {
+      riftPlayers += inst.loop.playerCount();
+    }
+    return this.playerMap.size + riftPlayers;
   }
 
   getAllPersistPayloads(): CharacterPersistPayload[] {
     const out: CharacterPersistPayload[] = [];
     for (const loop of this.maps.values()) {
       out.push(...loop.getAllPersistPayloads());
+    }
+    for (const inst of this.riftManager.getAllInstances()) {
+      out.push(...inst.loop.getAllPersistPayloads());
     }
     return out;
   }
@@ -152,7 +266,8 @@ export class WorldManager {
     spawnPos: Vec2,
     now: number = Date.now(),
   ): { readonly mapId: MapId; readonly player: WorldPlayer; readonly selfState: SelfState } {
-    const loop = this.getMap(mapId);
+    const safeMapId: MapId = mapId === 'chaos_rift_arena' ? DEFAULT_MAP_ID : mapId;
+    const loop = this.getMap(safeMapId);
     const player = loop.addPlayer(userId, socketId, selfState, spawnPos, now);
     this.playerMap.set(player.characterId, loop.mapId);
     return {
@@ -164,13 +279,35 @@ export class WorldManager {
 
   removePlayer(characterId: string): {
     readonly mapId: MapId | null;
+    readonly room: string | null;
+    readonly remainingSnapshot: WorldSnapshot | null;
     readonly payload: CharacterPersistPayload | null;
   } {
+    const riftInst = this.riftManager.getInstanceForPlayer(characterId);
+    if (riftInst) {
+      const payload = riftInst.loop.removePlayer(characterId);
+      this.riftManager.unregisterPlayer(characterId);
+      return {
+        mapId: 'chaos_rift_arena',
+        room: riftInst.roomName,
+        remainingSnapshot: riftInst.loop.playerCount() > 0 ? riftInst.loop.buildSnapshot() : null,
+        payload,
+      };
+    }
+
     const mapId = this.playerMap.get(characterId) ?? null;
     this.playerMap.delete(characterId);
-    if (!mapId) return { mapId: null, payload: null };
-    const payload = this.getMap(mapId).removePlayer(characterId);
-    return { mapId, payload };
+    if (!mapId) {
+      return { mapId: null, room: null, remainingSnapshot: null, payload: null };
+    }
+    const loop = this.getMap(mapId);
+    const payload = loop.removePlayer(characterId);
+    return {
+      mapId,
+      room: mapRoomName(mapId),
+      remainingSnapshot: loop.playerCount() > 0 ? loop.buildSnapshot() : null,
+      payload,
+    };
   }
 
   warpPlayer(
@@ -212,6 +349,8 @@ export class WorldManager {
     this.callbacks.onPlayerWarped?.({
       characterId,
       socketId: carriedSocketId,
+      fromRoom: mapRoomName(fromMapId),
+      toRoom: mapRoomName(targetLoop.mapId),
       fromMapId,
       toMapId: targetLoop.mapId,
       selfState: nextSelf,
@@ -220,6 +359,162 @@ export class WorldManager {
     });
 
     return { ok: true, data: { mapId: targetLoop.mapId } };
+  }
+
+  // --- Chaos Rift Dungeon (Solo / Party Instanced Wave Dungeon) ---
+
+  enterRift(
+    characterId: string,
+    tier: RiftTierId,
+    mode: 'solo' | 'party',
+    now: number = Date.now(),
+  ): AckResult<RiftStatusSnapshot> {
+    const fromMapId = this.playerMap.get(characterId);
+    if (!fromMapId) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+
+    const sourceLoop = this.getMap(fromMapId);
+    const requester = sourceLoop.getPlayer(characterId);
+    if (!requester) return { ok: false, error: 'ไม่พบข้อมูลตัวละคร' };
+
+    const check = this.riftManager.validateEntry(
+      requester,
+      tier,
+      mode,
+      fromMapId === 'starter_town_00',
+      now,
+    );
+    if (!check.ok) return check;
+
+    const tierDef = RIFT_TIERS[tier];
+    const participants: WorldPlayer[] = [requester];
+
+    if (mode === 'party') {
+      const party = this.partyManager.getPartyOf(characterId);
+      if (party) {
+        for (const memberId of party.memberIds) {
+          if (memberId === characterId) continue;
+          if (this.playerMap.get(memberId) !== 'starter_town_00') continue;
+          const member = sourceLoop.getPlayer(memberId);
+          if (!member || member.state === 'dead') continue;
+          if (member.baseLevel < tierDef.minBaseLevel) {
+            this.callbacks.onNotice?.(
+              member.socketId,
+              'invalid_intent',
+              `⚠️ เลเวลไม่ถึงขั้นต่ำ LV.${tierDef.minBaseLevel} สำหรับ ${tierDef.nameTh} จึงไม่ได้เข้าดันเจี้ยนพร้อมปาร์ตี้`,
+            );
+            continue;
+          }
+          participants.push(member);
+        }
+      }
+    }
+
+    // Atomic Gold deduction from opener BEFORE creating the instance
+    requester.gold -= tierDef.entryGoldCost;
+    this.callbacks.onSaveCharacter?.(sourceLoop.toPersistPayload(requester), 'rift');
+
+    const inst = this.riftManager.createInstance(requester, tier, participants.length, now);
+    const arenaSpawn = MAPS.chaos_rift_arena.playerSpawn;
+
+    const transfers: Array<{
+      readonly player: WorldPlayer;
+      readonly selfState: SelfState;
+    }> = [];
+
+    for (let i = 0; i < participants.length; i += 1) {
+      const member = participants[i];
+      if (!member) continue;
+      const carriedSelf = sourceLoop.toSelfState(member);
+      const carriedPartyId = member.partyId;
+      const carriedUserId = member.userId;
+      const carriedSocketId = member.socketId;
+
+      sourceLoop.removePlayer(member.characterId, { keepParty: true });
+      this.playerMap.delete(member.characterId);
+
+      const offsetX = (i - (participants.length - 1) / 2) * 1.8;
+      const entered = inst.loop.addPlayer(
+        carriedUserId,
+        carriedSocketId,
+        { ...carriedSelf, mapId: 'chaos_rift_arena' },
+        { x: arenaSpawn.x + offsetX, z: arenaSpawn.z },
+        now,
+        { partyId: carriedPartyId, lastWarpAt: now },
+      );
+      this.riftManager.registerPlayer(entered.characterId, inst.instanceId);
+      const nextSelf = inst.loop.toSelfState(entered);
+      this.callbacks.onSelfUpdate?.(carriedSocketId, nextSelf);
+      transfers.push({ player: entered, selfState: nextSelf });
+    }
+
+    const targetSnapshot = inst.loop.buildSnapshot(now);
+    const sourceSnapshot = sourceLoop.playerCount() > 0 ? sourceLoop.buildSnapshot(now) : null;
+
+    for (const tr of transfers) {
+      this.callbacks.onPlayerWarped?.({
+        characterId: tr.player.characterId,
+        socketId: tr.player.socketId,
+        fromRoom: mapRoomName(fromMapId),
+        toRoom: inst.roomName,
+        fromMapId,
+        toMapId: 'chaos_rift_arena',
+        selfState: tr.selfState,
+        targetSnapshot,
+        sourceSnapshot,
+      });
+    }
+
+    return { ok: true, data: this.riftManager.buildStatusSnapshot(inst) };
+  }
+
+  leaveRift(characterId: string, now: number = Date.now()): AckResult<{ mapId: MapId }> {
+    const inst = this.riftManager.getInstanceForPlayer(characterId);
+    if (!inst) return { ok: false, error: 'คุณไม่ได้อยู่ในดันเจี้ยน Chaos Rift' };
+
+    const player = inst.loop.getPlayer(characterId);
+    if (!player) return { ok: false, error: 'ไม่พบข้อมูลตัวละครในดันเจี้ยน' };
+
+    const carriedSelf = inst.loop.toSelfState(player);
+    const carriedPartyId = player.partyId;
+    const carriedUserId = player.userId;
+    const carriedSocketId = player.socketId;
+
+    inst.loop.removePlayer(characterId, { keepParty: true });
+    this.riftManager.unregisterPlayer(characterId);
+
+    const townLoop = this.getMap(DEFAULT_MAP_ID);
+    const townSpawn = this.riftManager.getTownReturnSpawn();
+    const returned = townLoop.addPlayer(
+      carriedUserId,
+      carriedSocketId,
+      {
+        ...carriedSelf,
+        mapId: DEFAULT_MAP_ID,
+        hp: Math.max(1, carriedSelf.hp),
+      },
+      townSpawn,
+      now,
+      { partyId: carriedPartyId, lastWarpAt: now },
+    );
+    this.playerMap.set(characterId, DEFAULT_MAP_ID);
+
+    const nextSelf = townLoop.toSelfState(returned);
+    this.callbacks.onSaveCharacter?.(townLoop.toPersistPayload(returned), 'rift');
+    this.callbacks.onSelfUpdate?.(carriedSocketId, nextSelf);
+
+    this.callbacks.onPlayerWarped?.({
+      characterId,
+      socketId: carriedSocketId,
+      fromRoom: inst.roomName,
+      toRoom: mapRoomName(DEFAULT_MAP_ID),
+      fromMapId: 'chaos_rift_arena',
+      toMapId: DEFAULT_MAP_ID,
+      selfState: nextSelf,
+      targetSnapshot: townLoop.buildSnapshot(now),
+      sourceSnapshot: inst.loop.playerCount() > 0 ? inst.loop.buildSnapshot(now) : null,
+    });
+
+    return { ok: true, data: { mapId: DEFAULT_MAP_ID } };
   }
 
   // --- Delegated Player Intents ---
@@ -387,17 +682,18 @@ export class WorldManager {
   }
 
   handleChat(characterId: string, rawText: string, now: number = Date.now()): {
-    readonly mapId: MapId | null;
+    readonly room: string | null;
     readonly result: ChatResult;
   } {
-    const mapId = this.playerMap.get(characterId) ?? null;
-    if (!mapId) {
+    const room = this.getPlayerRoom(characterId);
+    const loop = this.getPlayerLoop(characterId);
+    if (!room || !loop) {
       return {
-        mapId: null,
+        room: null,
         result: { ok: false, code: 'invalid_intent', message: 'ยังไม่เข้าสู่แผนที่' },
       };
     }
-    return { mapId, result: this.getMap(mapId).handleChat(characterId, rawText, now) };
+    return { room, result: loop.handleChat(characterId, rawText, now) };
   }
 
   // --- GM Helpers ---
@@ -424,12 +720,20 @@ export class WorldManager {
     return this.getMap(mapId).clearGmSpawns();
   }
 
-  /** GM `/tp` command: teleports a GM directly to any map's spawn point without a portal. */
+  /** GM `/tp` command: teleports a GM directly to any overworld map's spawn point. */
   gmTeleportPlayer(
     characterId: string,
     targetMapId: MapId,
     now: number = Date.now(),
   ): AckResult<{ mapId: MapId }> {
+    if (targetMapId === 'chaos_rift_arena') {
+      return { ok: false, error: 'กรุณาเปิดดันเจี้ยน Chaos Rift ผ่าน Rift Warden Kael ในเมืองเริ่มต้น' };
+    }
+    // If currently in a Rift, leave cleanly first
+    if (this.riftManager.getInstanceForPlayer(characterId)) {
+      this.leaveRift(characterId, now);
+    }
+
     const fromMapId = this.playerMap.get(characterId);
     if (!fromMapId) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
 
@@ -471,6 +775,8 @@ export class WorldManager {
     this.callbacks.onPlayerWarped?.({
       characterId,
       socketId: carriedSocketId,
+      fromRoom: mapRoomName(fromMapId),
+      toRoom: mapRoomName(targetLoop.mapId),
       fromMapId,
       toMapId: targetLoop.mapId,
       selfState: nextSelf,

@@ -573,6 +573,33 @@ export class GameLoop {
     return { ok: true, data: { id: spawned.id, label } };
   }
 
+  /** GM helper: applies an authoritative mutation to a player, recomputes stats, saves, and syncs. */
+  mutatePlayerAsGm(characterId: string, mutate: (player: WorldPlayer) => void): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    mutate(player);
+    this.recomputeDerived(player);
+    player.hp = clamp(player.hp, 0, player.derived.maxHp);
+    player.sp = clamp(player.sp, 0, player.derived.maxSp);
+    this.callbacks.onSaveCharacter?.(this.toPersistPayload(player), 'affix');
+    this.callbacks.onSelfUpdate?.(player.socketId, this.toSelfState(player));
+    return true;
+  }
+
+  /** GM helper: removes all GM-spawned extra monsters from this map. */
+  clearGmSpawns(): number {
+    let removed = 0;
+    for (const [id, monster] of this.monsters.entries()) {
+      if (!monster.isAdminSpawn) continue;
+      if (monster.activeAoeId) {
+        this.telegraphs.delete(monster.activeAoeId);
+      }
+      this.monsters.delete(id);
+      removed += 1;
+    }
+    return removed;
+  }
+
   findPlayerByName(targetName: string): WorldPlayer | undefined {
     const needle = targetName.trim().toLowerCase();
     for (const p of this.players.values()) {

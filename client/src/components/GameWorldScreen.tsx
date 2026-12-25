@@ -47,6 +47,7 @@ import {
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
 import { ChatBox } from './ChatBox';
+import { GmToolsDrawer } from './GmToolsDrawer';
 import { Hotbar, type LocalCastBar } from './Hotbar';
 import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
 import { InventoryPanel } from './InventoryPanel';
@@ -179,6 +180,7 @@ export function GameWorldScreen({
   const [inventoryOpen, setInventoryOpen] = useState<boolean>(false);
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [skillTreeOpen, setSkillTreeOpen] = useState<boolean>(false);
+  const [gmToolsOpen, setGmToolsOpen] = useState<boolean>(false);
   const [partyState, setPartyState] = useState<PartyState | null>(null);
   const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInviteEvent | null>(null);
   const [partyPickerOpen, setPartyPickerOpen] = useState<boolean>(false);
@@ -1138,6 +1140,9 @@ export function GameWorldScreen({
           setSkillTreeOpen(false);
           setInventoryOpen(true);
         }}
+        onToggleGmTools={
+          selfState.isGm ? () => setGmToolsOpen((prev) => !prev) : undefined
+        }
         onChangeCharacter={onChangeCharacter}
         onLogout={onLogout}
         onRespawn={() => socket.emit('player:respawn')}
@@ -1200,6 +1205,14 @@ export function GameWorldScreen({
           socket={socket}
           selfState={selfState}
           onClose={() => setSkillTreeOpen(false)}
+        />
+      )}
+
+      {selfState.isGm && gmToolsOpen && (
+        <GmToolsDrawer
+          currentMapId={selfState.mapId}
+          onRunCommand={(cmd) => socket.emit('chat:send', { text: cmd })}
+          onClose={() => setGmToolsOpen(false)}
         />
       )}
     </div>

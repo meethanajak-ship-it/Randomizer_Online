@@ -3,7 +3,7 @@
  * (`rift_nexus_01`, `cyber_shrine_02`) with a shared cross-map PartyManager,
  * seamless Warp Portal transfers, and global player lookup for GM commands.
  */
-import { DEFAULT_MAP_ID, MAP_IDS, WARP_PORTALS } from '@game/shared';
+import { DEFAULT_MAP_ID, MAPS, MAP_IDS, WARP_PORTALS } from '@game/shared';
 import type { Rng } from '@game/shared';
 import type {
   AckResult,
@@ -379,6 +379,71 @@ export class WorldManager {
     now: number = Date.now(),
   ): AckResult<{ id: string; label: string }> {
     return this.getMap(mapId).spawnGmMonster(monsterId, mutation, origin, now);
+  }
+
+  mutatePlayerAsGm(characterId: string, mutate: (player: WorldPlayer) => void): boolean {
+    return this.getPlayerLoop(characterId)?.mutatePlayerAsGm(characterId, mutate) ?? false;
+  }
+
+  clearGmSpawns(mapId: MapId): number {
+    return this.getMap(mapId).clearGmSpawns();
+  }
+
+  /** GM `/tp` command: teleports a GM directly to any map's spawn point without a portal. */
+  gmTeleportPlayer(
+    characterId: string,
+    targetMapId: MapId,
+    now: number = Date.now(),
+  ): AckResult<{ mapId: MapId }> {
+    const fromMapId = this.playerMap.get(characterId);
+    if (!fromMapId) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+
+    const spawn = MAPS[targetMapId].playerSpawn;
+    if (fromMapId === targetMapId) {
+      this.mutatePlayerAsGm(characterId, (p) => {
+        p.x = spawn.x;
+        p.z = spawn.z;
+        p.moveTarget = null;
+        p.moveDir = { dx: 0, dz: 0 };
+      });
+      return { ok: true, data: { mapId: targetMapId } };
+    }
+
+    const sourceLoop = this.getMap(fromMapId);
+    const player = sourceLoop.getPlayer(characterId);
+    if (!player) return { ok: false, error: 'ไม่พบข้อมูลตัวละคร' };
+    const targetLoop = this.getMap(targetMapId);
+
+    const carriedSelf = sourceLoop.toSelfState(player);
+    const carriedPartyId = player.partyId;
+    const carriedUserId = player.userId;
+    const carriedSocketId = player.socketId;
+
+    sourceLoop.removePlayer(characterId, { keepParty: true });
+    const nextPlayer = targetLoop.addPlayer(
+      carriedUserId,
+      carriedSocketId,
+      { ...carriedSelf, mapId: targetMapId },
+      spawn,
+      now,
+      { partyId: carriedPartyId, lastWarpAt: now },
+    );
+    this.playerMap.set(characterId, targetLoop.mapId);
+
+    const nextSelf = targetLoop.toSelfState(nextPlayer);
+    this.callbacks.onSaveCharacter?.(targetLoop.toPersistPayload(nextPlayer), 'warp');
+    this.callbacks.onSelfUpdate?.(carriedSocketId, nextSelf);
+    this.callbacks.onPlayerWarped?.({
+      characterId,
+      socketId: carriedSocketId,
+      fromMapId,
+      toMapId: targetLoop.mapId,
+      selfState: nextSelf,
+      targetSnapshot: targetLoop.buildSnapshot(now),
+      sourceSnapshot: sourceLoop.playerCount() > 0 ? sourceLoop.buildSnapshot(now) : null,
+    });
+
+    return { ok: true, data: { mapId: targetLoop.mapId } };
   }
 
   announceGlobal(

@@ -54,6 +54,7 @@ interface HudOverlayProps {
   readonly onOpenStatus: () => void;
   readonly onOpenInventory: () => void;
   readonly onOpenSkillTree: () => void;
+  readonly onToggleGmTools?: () => void;
   readonly onChangeCharacter: () => void;
   readonly onLogout: () => void;
   readonly onRespawn: () => void;
@@ -84,6 +85,7 @@ export function HudOverlay({
   onOpenStatus,
   onOpenInventory,
   onOpenSkillTree,
+  onToggleGmTools,
   onChangeCharacter,
   onLogout,
   onRespawn,
@@ -320,6 +322,16 @@ export function HudOverlay({
               <span className="text-rose-300">{monsterCount} มอน</span>
             </div>
           </div>
+
+          {selfState.isGm && onToggleGmTools && (
+            <button
+              type="button"
+              onClick={onToggleGmTools}
+              className="rounded-xl border border-amber-400/75 bg-amber-500/20 px-3 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.3)]"
+            >
+              👑 GM Tools
+            </button>
+          )}
 
           <button
             type="button"

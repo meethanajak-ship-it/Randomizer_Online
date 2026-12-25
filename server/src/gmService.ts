@@ -4,15 +4,30 @@
  * slash command execution (`/announce`, `/event`, `/spawn`, `/kick`, `/ban`).
  */
 import {
+  AFFIXES,
   FIELD_EVENTS,
   FIELD_EVENT_IDS,
+  ITEMS,
+  ITEM_IDS,
+  MAPS,
+  MAP_IDS,
+  MAX_BASE_LEVEL,
+  MAX_JOB_LEVEL,
+  MAX_STAT,
+  MAX_UPGRADE_LEVEL,
   MONSTER_IDS,
   MUTATION_TYPES,
+  STAT_KEYS,
+  clamp,
+  isAffixId,
   isFieldEventId,
+  isItemId,
+  isMapId,
   isMonsterId,
   isMutationType,
+  isStatKey,
 } from '@game/shared';
-import type { MapId, MutationType } from '@game/shared';
+import type { AffixId, ItemId, MapId, MutationType } from '@game/shared';
 import type { SupabaseAdmin } from './supabase.js';
 import type { WorldManager } from './worldManager.js';
 import type { WorldPlayer } from './worldTypes.js';
@@ -112,8 +127,215 @@ export async function executeGmCommand(
       return {
         ok: true,
         feedback:
-          'คำสั่ง GM: /announce <ข้อความ> | /event <eventId> | /spawn <monsterId> [mutation] | /kick <ชื่อ> | /ban <ชื่อ> [เหตุผล]',
+          'คำสั่ง GM: /god | /heal | /give <itemId> [จำนวน] [+ตีบวก] | /gold <จำนวน> | /level <base> [job] | /stat <stat|all> <ค่า> | /affix <affixId|legendary> | /tp <mapId> | /spawn <mon> [mut] | /clear | /event <eventId> | /announce <ข้อความ> | /kick <ชื่อ> | /ban <ชื่อ>',
       };
+
+    case '/god': {
+      const ok = deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.baseLevel = MAX_BASE_LEVEL;
+        p.jobLevel = MAX_JOB_LEVEL;
+        p.baseExp = 0;
+        p.jobExp = 0;
+        p.statusPoints = 999;
+        p.skillPoints = 99;
+        for (const statKey of STAT_KEYS) {
+          p.stats[statKey] = MAX_STAT;
+        }
+        p.gold = Math.max(p.gold, 999_999);
+        p.state = 'idle';
+        p.skillCooldowns = {};
+        p.chaosAffix = {
+          affixId: 'multiverse_avatar',
+          tier: 'legendary',
+          modifiers: { ...AFFIXES.multiverse_avatar.modifiers },
+          rolledAt: new Date().toISOString(),
+        };
+
+        const giveOrUpgrade = (itemId: ItemId, qty: number, upgradeLevel: number): void => {
+          const def = ITEMS[itemId];
+          const existing = p.inventory.find((e) => e.itemId === itemId);
+          if (existing) {
+            existing.quantity = def.stackable ? Math.min(def.maxStack, Math.max(existing.quantity, qty)) : 1;
+            if (def.effect.type === 'equip') {
+              existing.upgradeLevel = Math.max(existing.upgradeLevel, upgradeLevel);
+            }
+          } else {
+            p.inventory.push({
+              itemId,
+              quantity: def.stackable ? Math.min(def.maxStack, qty) : 1,
+              equipped: false,
+              upgradeLevel: def.effect.type === 'equip' ? upgradeLevel : 0,
+            });
+          }
+        };
+
+        giveOrUpgrade('red_potion', 50, 0);
+        giveOrUpgrade('energy_drink', 50, 0);
+        giveOrUpgrade('chaos_dice', 50, 0);
+        giveOrUpgrade('laser_katana', 1, 10);
+        giveOrUpgrade('plasma_staff', 1, 10);
+        giveOrUpgrade('neon_blaster', 1, 10);
+        giveOrUpgrade('samurai_armor', 1, 10);
+        giveOrUpgrade('cyber_cloak', 1, 10);
+        giveOrUpgrade('cursed_talisman', 1, 10);
+        p.hp = 999_999;
+        p.sp = 999_999;
+      });
+      return ok
+        ? {
+            ok: true,
+            feedback:
+              '⚡ เปิดโหมด GM เทพ! LV.99/50, Status 99 ทุกค่า, 999,999 G, Multiverse Avatar + อุปกรณ์ +10 ครบชุด!',
+          }
+        : { ok: false, feedback: 'ไม่สามารถเปิดโหมดเทพได้' };
+    }
+
+    case '/heal': {
+      const ok = deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.state = 'idle';
+        p.hp = 999_999;
+        p.sp = 999_999;
+        p.skillCooldowns = {};
+      });
+      return ok
+        ? { ok: true, feedback: '❤️ ฟื้นฟู HP/SP เต็ม 100% และล้างคูลดาวน์สกิลทั้งหมดแล้ว' }
+        : { ok: false, feedback: 'ไม่สามารถฟื้นฟูได้' };
+    }
+
+    case '/gold': {
+      const amount = Number.parseInt(args[0] ?? '', 10);
+      if (!Number.isInteger(amount) || amount < 1 || amount > 999_999_999) {
+        return { ok: false, feedback: 'วิธีใช้: /gold <จำนวน 1..999999999>' };
+      }
+      deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.gold = Math.min(999_999_999, p.gold + amount);
+      });
+      return { ok: true, feedback: `💰 เสก +${amount.toLocaleString()} Gold เข้ากระเป๋าแล้ว` };
+    }
+
+    case '/give': {
+      const itemArg = args[0]?.toLowerCase();
+      if (!isItemId(itemArg)) {
+        return {
+          ok: false,
+          feedback: `วิธีใช้: /give <${ITEM_IDS.join(' | ')}> [จำนวน] [+ตีบวก 0..10]`,
+        };
+      }
+      const def = ITEMS[itemArg];
+      const rawQty = args[1] !== undefined ? Number.parseInt(args[1], 10) : 1;
+      const qty = Number.isInteger(rawQty) ? clamp(rawQty, 1, def.maxStack) : 1;
+      const rawUpgrade = args[2] !== undefined ? Number.parseInt(args[2].replace('+', ''), 10) : 0;
+      const upgradeLv =
+        def.effect.type === 'equip' && Number.isInteger(rawUpgrade)
+          ? clamp(rawUpgrade, 0, MAX_UPGRADE_LEVEL)
+          : 0;
+
+      deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        const existing = p.inventory.find((e) => e.itemId === itemArg);
+        if (existing) {
+          existing.quantity = def.stackable ? Math.min(def.maxStack, existing.quantity + qty) : 1;
+          if (def.effect.type === 'equip' && upgradeLv > 0) {
+            existing.upgradeLevel = upgradeLv;
+          }
+        } else {
+          p.inventory.push({
+            itemId: itemArg,
+            quantity: def.stackable ? qty : 1,
+            equipped: false,
+            upgradeLevel: upgradeLv,
+          });
+        }
+      });
+      const plusTag = upgradeLv > 0 ? ` +${upgradeLv}` : '';
+      return {
+        ok: true,
+        feedback: `🎁 เสกไอเทม ${def.name}${plusTag} (${def.nameTh}) ×${def.stackable ? qty : 1} เข้ากระเป๋าแล้ว`,
+      };
+    }
+
+    case '/level': {
+      const baseLv = Number.parseInt(args[0] ?? '', 10);
+      const jobLv = args[1] !== undefined ? Number.parseInt(args[1], 10) : executor.jobLevel;
+      if (!Number.isInteger(baseLv) || baseLv < 1 || baseLv > MAX_BASE_LEVEL) {
+        return { ok: false, feedback: `วิธีใช้: /level <1..${MAX_BASE_LEVEL}> [jobLv 1..${MAX_JOB_LEVEL}]` };
+      }
+      const clampedJob = Number.isInteger(jobLv) ? clamp(jobLv, 1, MAX_JOB_LEVEL) : executor.jobLevel;
+      deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.baseLevel = baseLv;
+        p.jobLevel = clampedJob;
+        p.baseExp = 0;
+        p.jobExp = 0;
+        p.statusPoints = Math.max(p.statusPoints, 200);
+        p.skillPoints = Math.max(p.skillPoints, 20);
+        p.hp = 999_999;
+        p.sp = 999_999;
+      });
+      return {
+        ok: true,
+        feedback: `✨ ปรับระดับตัวละครเป็น Base LV.${baseLv} / Job LV.${clampedJob} เรียบร้อย`,
+      };
+    }
+
+    case '/stat': {
+      const targetStat = args[0]?.toLowerCase();
+      const val = Number.parseInt(args[1] ?? '', 10);
+      if (!Number.isInteger(val) || val < 1 || val > MAX_STAT) {
+        return { ok: false, feedback: `วิธีใช้: /stat <str|agi|vit|int|dex|luk|all> <1..${MAX_STAT}>` };
+      }
+      if (targetStat === 'all') {
+        deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+          for (const key of STAT_KEYS) p.stats[key] = val;
+          p.hp = 999_999;
+          p.sp = 999_999;
+        });
+        return { ok: true, feedback: `💪 ปรับ Status ทั้ง 6 ค่าเป็น ${val} แล้ว` };
+      }
+      if (!isStatKey(targetStat)) {
+        return { ok: false, feedback: `วิธีใช้: /stat <str|agi|vit|int|dex|luk|all> <1..${MAX_STAT}>` };
+      }
+      deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.stats[targetStat] = val;
+      });
+      return { ok: true, feedback: `💪 ปรับ ${targetStat.toUpperCase()} เป็น ${val} แล้ว` };
+    }
+
+    case '/affix': {
+      const arg = args[0]?.toLowerCase();
+      const resolvedId: AffixId | null =
+        arg === 'legendary' ? 'multiverse_avatar' : isAffixId(arg) ? arg : null;
+      if (!resolvedId) {
+        return {
+          ok: false,
+          feedback: 'วิธีใช้: /affix <legendary | multiverse_avatar | chaos_singularity | midas_rift>',
+        };
+      }
+      const def = AFFIXES[resolvedId];
+      deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.chaosAffix = {
+          affixId: resolvedId,
+          tier: def.tier,
+          modifiers: { ...def.modifiers },
+          rolledAt: new Date().toISOString(),
+        };
+        p.pendingAffix = null;
+      });
+      return { ok: true, feedback: `🎲 ติดตั้ง Chaos Affix: ${def.name} (${def.nameTh}) แล้ว` };
+    }
+
+    case '/tp': {
+      const mapArg = args[0]?.toLowerCase();
+      if (!isMapId(mapArg)) {
+        return { ok: false, feedback: `วิธีใช้: /tp <${MAP_IDS.join(' | ')}>` };
+      }
+      const res = deps.world.gmTeleportPlayer(executor.characterId, mapArg);
+      if (!res.ok) return { ok: false, feedback: res.error };
+      return { ok: true, feedback: `🌀 วาร์ปไปยัง ${MAPS[mapArg].name} แล้ว` };
+    }
+
+    case '/clear': {
+      const removed = deps.world.clearGmSpawns(executorMapId);
+      return { ok: true, feedback: `🧹 ล้างมอนสเตอร์ที่ GM เสกเสริมออกแล้ว ${removed} ตัว` };
+    }
 
     case '/announce': {
       const msg = trimmed.slice(cmd.length).trim();

@@ -112,8 +112,8 @@ const clientDistDir = resolve(currentDir, '..', '..', 'client', 'dist');
 const clientIndexHtml = resolve(clientDistDir, 'index.html');
 if (existsSync(clientIndexHtml)) {
   app.use(express.static(clientDistDir));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/socket.io')) {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/socket.io')) {
       next();
       return;
     }

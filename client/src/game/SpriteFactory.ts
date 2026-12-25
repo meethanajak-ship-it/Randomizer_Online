@@ -1132,12 +1132,27 @@ const NPC_GRIDS: Readonly<Record<NpcId, readonly string[]>> = {
 function drawGearOverlay(
   ctx: CanvasRenderingContext2D,
   weapon: ItemId | null,
+  offHand: ItemId | null,
+  head: ItemId | null,
   armor: ItemId | null,
 ): void {
   const px = (x: number, y: number, w: number, h: number, color: string): void => {
     ctx.fillStyle = color;
     ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, w * PIXEL_SCALE, h * PIXEL_SCALE);
   };
+
+  // Headgear layer
+  if (head === 'iron_kabuto') {
+    px(4, 1, 8, 2, '#64748b'); // steel kabuto dome
+    px(3, 2, 10, 1, '#334155'); // brim
+    px(5, 0, 1, 2, '#fbbf24'); // left gold crest horn
+    px(10, 0, 1, 2, '#fbbf24'); // right gold crest horn
+    px(7, 1, 2, 1, '#fde047'); // center emblem
+  } else if (head === 'neon_visor') {
+    px(4, 3, 8, 2, '#06b6d4'); // cyan cyber visor
+    px(5, 3, 6, 1, '#a5f3fc'); // bright neon scanline
+    px(3, 3, 1, 1, '#f43f5e'); // side sensor LED
+  }
 
   // Armor layer over torso & shoulders
   if (armor === 'samurai_armor') {
@@ -1153,6 +1168,22 @@ function drawGearOverlay(
     px(2, 7, 1, 5, '#38f6ff'); // left cyan trim
     px(13, 7, 1, 5, '#e879f9'); // right magenta trim
     px(6, 8, 4, 2, '#22d3ee'); // chest holo emblem
+  }
+
+  // Off-Hand layer on left hand
+  if (offHand === 'aegis_buckler') {
+    px(0, 6, 4, 5, '#1d4ed8'); // shield body
+    px(0, 6, 4, 1, '#fbbf24'); // gold top rim
+    px(0, 10, 4, 1, '#fbbf24'); // gold bottom rim
+    px(1, 7, 2, 3, '#38f6ff'); // glowing cyan core
+  } else if (offHand === 'shadow_wakizashi') {
+    px(2, 9, 2, 1, '#fbbf24'); // hilt guard
+    px(1, 3, 1, 6, '#c084fc'); // left violet blade
+    px(0, 2, 1, 5, '#f5d0fe'); // glowing edge
+  } else if (offHand === 'arcane_grimoire') {
+    px(0, 6, 3, 4, '#6d28d9'); // floating grimoire cover
+    px(1, 7, 2, 2, '#38f6ff'); // glowing rune page
+    px(1, 5, 1, 1, '#fde047'); // levitation spark
   }
 
   // Weapon layer on right hand
@@ -1267,20 +1298,22 @@ export class SpriteFactory {
   }
 
   /**
-   * Returns a cached HD-2D sprite texture with equipped weapon and/or armor
-   * visually rendered onto the character.
+   * Returns a cached HD-2D sprite texture with equipped main-hand weapon,
+   * off-hand weapon/shield, headgear, and armor visually rendered onto the character.
    */
   getEquippedJobTexture(
     job: JobId,
     frame: JobSpriteFrame,
     weapon: ItemId | null,
+    offHand: ItemId | null,
+    head: ItemId | null,
     armor: ItemId | null,
   ): THREE.Texture {
-    if (weapon === null && armor === null) {
+    if (weapon === null && offHand === null && head === null && armor === null) {
       return this.jobs[job][frame];
     }
 
-    const key = `${job}|${frame}|${weapon ?? 'none'}|${armor ?? 'none'}`;
+    const key = `${job}|${frame}|${weapon ?? 'none'}|${offHand ?? 'none'}|${head ?? 'none'}|${armor ?? 'none'}`;
     const cached = this.equippedCache.get(key);
     if (cached) return cached;
 
@@ -1295,7 +1328,7 @@ export class SpriteFactory {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.imageSmoothingEnabled = false;
-      drawGearOverlay(ctx, weapon, armor);
+      drawGearOverlay(ctx, weapon, offHand, head, armor);
     }
     baseTex.needsUpdate = true;
     this.equippedCache.set(key, baseTex);

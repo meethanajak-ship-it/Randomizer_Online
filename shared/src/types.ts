@@ -246,6 +246,22 @@ export const ITEM_IDS = [
   'rift_dagger',
   'shadow_katar',
   'holy_mace',
+  // 5-piece Armor Set pieces (Head, Gloves, Legs, Boots)
+  'iron_kabuto',
+  'neon_visor',
+  'power_gauntlets',
+  'cyber_gloves',
+  'ronin_hakama',
+  'tech_greaves',
+  'wind_boots',
+  'hover_boots',
+  // Off-Hand Weapons / Shields (Left Hand)
+  'aegis_buckler',
+  'shadow_wakizashi',
+  'arcane_grimoire',
+  // Accessories (Equip up to 2 simultaneously)
+  'crimson_ring',
+  'cyber_amulet',
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -682,7 +698,15 @@ export interface QuestProgressEntry {
 
 export type QuestProgressMap = Partial<Record<QuestId, QuestProgressEntry>>;
 
-export type EquipSlot = 'weapon' | 'armor' | 'accessory';
+export type EquipSlot =
+  | 'head'
+  | 'body'
+  | 'gloves'
+  | 'legs'
+  | 'boots'
+  | 'main_hand'
+  | 'off_hand'
+  | 'accessory';
 export type ItemCategory = 'consumable' | 'etc' | 'equipment' | 'special';
 
 export type ItemEffect =
@@ -819,6 +843,8 @@ export interface AffixDef {
 
 export interface EquippedVisuals {
   weapon: ItemId | null;
+  offHand: ItemId | null;
+  head: ItemId | null;
   armor: ItemId | null;
   /** Highest upgrade level among currently equipped items (drives +7/+10 aura). */
   maxUpgrade: number;

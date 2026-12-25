@@ -223,6 +223,8 @@ export class GameLoop {
 
   private computeEquippedVisuals(player: WorldPlayer): EquippedVisuals {
     let weapon: ItemId | null = null;
+    let offHand: ItemId | null = null;
+    let head: ItemId | null = null;
     let armor: ItemId | null = null;
     let maxUpgrade = 0;
 
@@ -230,12 +232,14 @@ export class GameLoop {
       if (!entry.equipped) continue;
       const eff = ITEMS[entry.itemId].effect;
       if (eff.type !== 'equip') continue;
-      if (eff.slot === 'weapon') weapon = entry.itemId;
-      else if (eff.slot === 'armor') armor = entry.itemId;
+      if (eff.slot === 'main_hand') weapon = entry.itemId;
+      else if (eff.slot === 'off_hand') offHand = entry.itemId;
+      else if (eff.slot === 'head') head = entry.itemId;
+      else if (eff.slot === 'body') armor = entry.itemId;
       if (entry.upgradeLevel > maxUpgrade) maxUpgrade = entry.upgradeLevel;
     }
 
-    return { weapon, armor, maxUpgrade };
+    return { weapon, offHand, head, armor, maxUpgrade };
   }
 
   private cloneQuestProgress(map: QuestProgressMap): QuestProgressMap {

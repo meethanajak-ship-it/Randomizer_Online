@@ -125,6 +125,8 @@ interface PlayerVisual {
   partyId: string | null;
   isGm: boolean;
   weapon: ItemId | null;
+  offHand: ItemId | null;
+  head: ItemId | null;
   armor: ItemId | null;
   maxUpgrade: number;
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
@@ -640,6 +642,8 @@ export class EntityRenderer {
       player.job,
       'idle',
       player.equippedVisuals?.weapon ?? null,
+      player.equippedVisuals?.offHand ?? null,
+      player.equippedVisuals?.head ?? null,
       player.equippedVisuals?.armor ?? null,
     );
     const material = new THREE.MeshStandardMaterial({
@@ -689,6 +693,8 @@ export class EntityRenderer {
       partyId: player.partyId ?? null,
       isGm: player.isGm === true,
       weapon: player.equippedVisuals?.weapon ?? null,
+      offHand: player.equippedVisuals?.offHand ?? null,
+      head: player.equippedVisuals?.head ?? null,
       armor: player.equippedVisuals?.armor ?? null,
       maxUpgrade: player.equippedVisuals?.maxUpgrade ?? 0,
       mesh,
@@ -948,10 +954,14 @@ export class EntityRenderer {
       }
 
       const nextWeapon = targetPlayer.equippedVisuals?.weapon ?? null;
+      const nextOffHand = targetPlayer.equippedVisuals?.offHand ?? null;
+      const nextHead = targetPlayer.equippedVisuals?.head ?? null;
       const nextArmor = targetPlayer.equippedVisuals?.armor ?? null;
       const nextMaxUpgrade = targetPlayer.equippedVisuals?.maxUpgrade ?? 0;
       const gearChanged =
         nextWeapon !== visual.weapon ||
+        nextOffHand !== visual.offHand ||
+        nextHead !== visual.head ||
         nextArmor !== visual.armor ||
         visual.renderedJob !== visual.job;
 
@@ -959,11 +969,15 @@ export class EntityRenderer {
         visual.currentFrame = nextFrame;
         visual.renderedJob = visual.job;
         visual.weapon = nextWeapon;
+        visual.offHand = nextOffHand;
+        visual.head = nextHead;
         visual.armor = nextArmor;
         const nextTex = this.sprites.getEquippedJobTexture(
           visual.job,
           nextFrame,
           nextWeapon,
+          nextOffHand,
+          nextHead,
           nextArmor,
         );
         visual.mesh.material.map = nextTex;

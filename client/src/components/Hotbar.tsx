@@ -80,6 +80,19 @@ const ITEM_ICON: Readonly<Record<ItemId, string>> = {
   rift_dagger: '🗡️',
   shadow_katar: '🗡️',
   holy_mace: '✝️',
+  iron_kabuto: '🪖',
+  neon_visor: '🕶️',
+  power_gauntlets: '🧤',
+  cyber_gloves: '🧤',
+  ronin_hakama: '👖',
+  tech_greaves: '👖',
+  wind_boots: '👢',
+  hover_boots: '👢',
+  aegis_buckler: '🛡️',
+  shadow_wakizashi: '⚔️',
+  arcane_grimoire: '📖',
+  crimson_ring: '💍',
+  cyber_amulet: '📿',
 };
 
 export function Hotbar({

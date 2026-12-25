@@ -220,10 +220,18 @@ export function upgradeBonusForSlot(slot: EquipSlot, upgradeLevel: number): Modi
   const lv = clamp(Math.floor(upgradeLevel), 0, MAX_UPGRADE_LEVEL);
   if (lv <= 0) return {};
   switch (slot) {
-    case 'weapon':
+    case 'main_hand':
       return { atkFlat: lv * 6, matkFlat: lv * 6 };
-    case 'armor':
+    case 'off_hand':
+      return { atkFlat: lv * 3, matkFlat: lv * 3, defFlat: lv * 3 };
+    case 'head':
+    case 'body':
+    case 'legs':
       return { defFlat: lv * 3, maxHpPct: lv * 2 };
+    case 'gloves':
+      return { atkFlat: lv * 2, matkFlat: lv * 2, critFlat: lv };
+    case 'boots':
+      return { defFlat: lv * 2, agi: lv, aspdPct: lv };
     case 'accessory':
       return { atkFlat: lv * 2, matkFlat: lv * 2, critFlat: lv };
   }

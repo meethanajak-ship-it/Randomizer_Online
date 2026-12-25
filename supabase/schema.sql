@@ -97,7 +97,11 @@ create table if not exists public.inventories (
                    'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
                    'samurai_armor', 'cyber_cloak', 'chaos_dice',
                    'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger',
-                   'shadow_katar', 'holy_mace'
+                   'shadow_katar', 'holy_mace',
+                   'iron_kabuto', 'neon_visor', 'power_gauntlets', 'cyber_gloves',
+                   'ronin_hakama', 'tech_greaves', 'wind_boots', 'hover_boots',
+                   'aegis_buckler', 'shadow_wakizashi', 'arcane_grimoire',
+                   'crimson_ring', 'cyber_amulet'
                  )),
   quantity       integer  not null check (quantity > 0 and quantity <= 999),
   equipped       boolean  not null default false,
@@ -117,7 +121,11 @@ alter table public.inventories add constraint inventories_item_id_check check (i
   'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
   'samurai_armor', 'cyber_cloak', 'chaos_dice',
   'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger',
-  'shadow_katar', 'holy_mace'
+  'shadow_katar', 'holy_mace',
+  'iron_kabuto', 'neon_visor', 'power_gauntlets', 'cyber_gloves',
+  'ronin_hakama', 'tech_greaves', 'wind_boots', 'hover_boots',
+  'aegis_buckler', 'shadow_wakizashi', 'arcane_grimoire',
+  'crimson_ring', 'cyber_amulet'
 ));
 
 create index if not exists inventories_character_id_idx on public.inventories (character_id);

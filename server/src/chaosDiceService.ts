@@ -96,15 +96,28 @@ export class ChaosDiceService {
         return false;
       }
       const targetSlot = def.effect.slot;
-      for (const other of player.inventory) {
-        const otherEff = ITEMS[other.itemId].effect;
-        if (
-          other.itemId !== itemId &&
-          other.equipped &&
-          otherEff.type === 'equip' &&
-          otherEff.slot === targetSlot
-        ) {
-          other.equipped = false;
+      if (targetSlot === 'accessory') {
+        // Allow wearing up to 2 distinct accessories simultaneously (Left & Right Accessory)
+        const equippedAccessories = player.inventory.filter((other) => {
+          if (other.itemId === itemId || !other.equipped) return false;
+          const otherEff = ITEMS[other.itemId].effect;
+          return otherEff.type === 'equip' && otherEff.slot === 'accessory';
+        });
+        if (equippedAccessories.length >= 2) {
+          const toUnequip = equippedAccessories[0];
+          if (toUnequip) toUnequip.equipped = false;
+        }
+      } else {
+        for (const other of player.inventory) {
+          const otherEff = ITEMS[other.itemId].effect;
+          if (
+            other.itemId !== itemId &&
+            other.equipped &&
+            otherEff.type === 'equip' &&
+            otherEff.slot === targetSlot
+          ) {
+            other.equipped = false;
+          }
         }
       }
       entry.equipped = true;
@@ -113,6 +126,7 @@ export class ChaosDiceService {
     }
 
     ctx.recomputeDerived(player);
+    ctx.callbacks.onSaveCharacter?.(ctx.toPersistPayload(player), 'shop');
     ctx.callbacks.onSelfUpdate?.(player.socketId, ctx.toSelfState(player));
     return true;
   }

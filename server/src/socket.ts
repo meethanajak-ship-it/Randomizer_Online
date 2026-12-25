@@ -26,6 +26,7 @@ import type {
   ClientToServerEvents,
   HotbarSlot,
   InterServerEvents,
+  ItemId,
   MapId,
   MoveDirIntent,
   ServerToClientEvents,
@@ -1026,6 +1027,212 @@ export function attachSocketServer(
         if (res.ok) socket.emit('self:update', res.data.state);
         safeAck(ack, res);
       });
+    });
+
+    // --- Direct Player-to-Player Trade ---
+    socket.on('trade:request', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['targetCharacterId'] !== 'string') {
+        flagTamper(socket, 'trade:request malformed');
+        safeAck(ack, { ok: false, error: 'รหัสผู้เล่นปลายทางไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.requestTrade(charId, payload['targetCharacterId']));
+    });
+
+    socket.on('trade:respond', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        typeof payload['inviteId'] !== 'string' ||
+        typeof payload['accept'] !== 'boolean'
+      ) {
+        flagTamper(socket, 'trade:respond malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลตอบรับการแลกเปลี่ยนไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.respondTradeInvite(charId, payload['inviteId'], payload['accept']));
+    });
+
+    socket.on('trade:set_offer', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !Array.isArray(payload['items']) ||
+        typeof payload['gold'] !== 'number'
+      ) {
+        flagTamper(socket, 'trade:set_offer malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลข้อเสนอแลกเปลี่ยนไม่ถูกต้อง' });
+        return;
+      }
+      const parsedItems: Array<{ itemId: ItemId; quantity: number }> = [];
+      for (const raw of payload['items']) {
+        if (
+          !isRecord(raw) ||
+          !isItemId(raw['itemId']) ||
+          typeof raw['quantity'] !== 'number'
+        ) {
+          flagTamper(socket, 'trade:set_offer item malformed');
+          safeAck(ack, { ok: false, error: 'รายการไอเทมแลกเปลี่ยนไม่ถูกต้อง' });
+          return;
+        }
+        parsedItems.push({ itemId: raw['itemId'], quantity: raw['quantity'] });
+      }
+      safeAck(ack, world.setTradeOffer(charId, parsedItems, payload['gold']));
+    });
+
+    socket.on('trade:lock', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.lockTradeOffer(charId));
+    });
+
+    socket.on('trade:confirm', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.confirmTrade(charId));
+    });
+
+    socket.on('trade:cancel', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      safeAck(ack, world.cancelTrade(charId));
+    });
+
+    // --- Personal Player Stalls (Vending Shops) ---
+    socket.on('stall:open', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        typeof payload['title'] !== 'string' ||
+        !Array.isArray(payload['items'])
+      ) {
+        flagTamper(socket, 'stall:open malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลเปิดร้านค้าไม่ถูกต้อง' });
+        return;
+      }
+      const parsedItems: Array<{ itemId: ItemId; quantity: number; priceGold: number }> = [];
+      for (const raw of payload['items']) {
+        if (
+          !isRecord(raw) ||
+          !isItemId(raw['itemId']) ||
+          typeof raw['quantity'] !== 'number' ||
+          typeof raw['priceGold'] !== 'number'
+        ) {
+          flagTamper(socket, 'stall:open item malformed');
+          safeAck(ack, { ok: false, error: 'รายการสินค้าที่ตั้งขายไม่ถูกต้อง' });
+          return;
+        }
+        parsedItems.push({
+          itemId: raw['itemId'],
+          quantity: raw['quantity'],
+          priceGold: raw['priceGold'],
+        });
+      }
+      safeAck(ack, world.openPlayerStall(charId, payload['title'], parsedItems));
+    });
+
+    socket.on('stall:close', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      safeAck(ack, world.closePlayerStall(charId));
+    });
+
+    socket.on('stall:view', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['ownerId'] !== 'string') {
+        flagTamper(socket, 'stall:view malformed');
+        safeAck(ack, { ok: false, error: 'รหัสร้านค้าไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.viewPlayerStall(charId, payload['ownerId']));
+    });
+
+    socket.on('stall:buy', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        typeof payload['ownerId'] !== 'string' ||
+        typeof payload['slotIndex'] !== 'number' ||
+        typeof payload['quantity'] !== 'number'
+      ) {
+        flagTamper(socket, 'stall:buy malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลซื้อสินค้าไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(
+        ack,
+        world.buyFromPlayerStall(
+          charId,
+          payload['ownerId'],
+          payload['slotIndex'],
+          payload['quantity'],
+        ),
+      );
     });
 
     socket.on('player:respawn', () => {

@@ -68,6 +68,18 @@ const world = new WorldManager({
   onPartyInvite: (socketId, invite) => {
     ioRef?.to(socketId).emit('party:invite', invite);
   },
+  onTradeInvite: (socketId, invite) => {
+    ioRef?.to(socketId).emit('trade:invite', invite);
+  },
+  onTradeUpdate: (socketId, session) => {
+    ioRef?.to(socketId).emit('trade:update', session);
+  },
+  onTradeClosed: (socketId, event) => {
+    ioRef?.to(socketId).emit('trade:closed', event);
+  },
+  onStallUpdate: (socketId, stall) => {
+    ioRef?.to(socketId).emit('stall:update', stall);
+  },
   onPlayerWarped: (transfer) => {
     const sock = ioRef?.sockets.sockets.get(transfer.socketId);
     if (sock) {

@@ -179,6 +179,8 @@ export type SaveReason =
   | 'gather'
   | 'craft'
   | 'mount'
+  | 'trade'
+  | 'stall'
   | 'respawn'
   | 'disconnect';
 

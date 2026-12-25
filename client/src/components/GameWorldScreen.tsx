@@ -34,11 +34,16 @@ import type {
   NpcId,
   PartyInviteEvent,
   PartyState,
+  PlayerStallDetail,
+  PlayerStallSummary,
   ResourceNodeKind,
   RiftCompletionEvent,
   RiftStatusSnapshot,
   SelfState,
   SkillId,
+  TradeClosedEvent,
+  TradeInviteEvent,
+  TradeSessionState,
   Vec2,
   WarpPortalId,
   WorldAnnouncement,
@@ -81,14 +86,17 @@ import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
 import { InventoryPanel } from './InventoryPanel';
 import { JobAdvanceModal } from './JobAdvanceModal';
 import { MarketplaceModal } from './MarketplaceModal';
+import { MinimapPanel, type MinimapData } from './MinimapPanel';
 import { NpcShopModal } from './NpcShopModal';
 import { PartyPanel } from './PartyPanel';
+import { PlayerStallModal } from './PlayerStallModal';
 import { QuestMiniTracker, QuestPanel } from './QuestPanel';
 import { RiftDungeonModal } from './RiftDungeonModal';
 import { RiftHudOverlay } from './RiftHudOverlay';
 import { SettingsModal, type AccountInfo } from './SettingsModal';
 import { SkillTreeModal } from './SkillTreeModal';
 import { StatusChaosModal } from './StatusChaosModal';
+import { TradeInviteToast, TradeModal } from './TradeModal';
 import { WorldMapModal } from './WorldMapModal';
 
 interface GameWorldScreenProps {
@@ -194,6 +202,7 @@ const HIDDEN_PANEL_CHIPS: ReadonlyArray<{ readonly key: UiPanelKey; readonly lab
   { key: 'characterHud', label: '🪪 ตัวละคร' },
   { key: 'topRightBar', label: '🗺️ แถบแมป' },
   { key: 'fieldBanner', label: '🌙 แบนเนอร์' },
+  { key: 'minimap', label: '🧭 มินิแมป' },
   { key: 'questTracker', label: '📜 เควส' },
   { key: 'partyPanel', label: '👥 ปาร์ตี้' },
   { key: 'chatBox', label: '💬 แชต' },
@@ -237,6 +246,9 @@ export function GameWorldScreen({
     x: MAPS[selfState.mapId].playerSpawn.x,
     z: MAPS[selfState.mapId].playerSpawn.z,
   });
+  const latestSnapshotRef = useRef<WorldSnapshot | null>(initialSnapshot);
+  const stallsSigRef = useRef<string>('');
+  const minimapCounterRef = useRef<number>(0);
 
   const [dayNight, setDayNight] = useState<DayNightMode>('day');
   const [settings, setSettings] = useState<GameSettings>(() => {
@@ -247,6 +259,25 @@ export function GameWorldScreen({
   const [fps, setFps] = useState<number>(0);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [worldMapOpen, setWorldMapOpen] = useState<boolean>(false);
+  const [tradePickerOpen, setTradePickerOpen] = useState<boolean>(false);
+  const [tradeSession, setTradeSession] = useState<TradeSessionState | null>(null);
+  const [pendingTradeInvite, setPendingTradeInvite] = useState<TradeInviteEvent | null>(null);
+  const [stallModalOpen, setStallModalOpen] = useState<boolean>(false);
+  const [stallViewOwnerId, setStallViewOwnerId] = useState<string | null>(null);
+  const [myStall, setMyStall] = useState<PlayerStallDetail | null>(null);
+  const [mapStalls, setMapStalls] = useState<PlayerStallSummary[]>(
+    () => initialSnapshot?.stalls ?? [],
+  );
+  const [minimapData, setMinimapData] = useState<MinimapData>(() => ({
+    mapId: selfState.mapId,
+    selfPos: {
+      x: MAPS[selfState.mapId].playerSpawn.x,
+      z: MAPS[selfState.mapId].playerSpawn.z,
+    },
+    players: [],
+    monsters: [],
+    stalls: initialSnapshot?.stalls ?? [],
+  }));
   const [worldMapPlayerPos, setWorldMapPlayerPos] = useState<Vec2>(() => ({
     x: MAPS[selfState.mapId].playerSpawn.x,
     z: MAPS[selfState.mapId].playerSpawn.z,
@@ -433,7 +464,26 @@ export function GameWorldScreen({
     setBankOpen(false);
     setSettingsOpen(false);
     setWorldMapOpen(false);
+    setTradePickerOpen(false);
+    setStallModalOpen(false);
+    setStallViewOwnerId(null);
   }, []);
+
+  const openTradePicker = useCallback((): void => {
+    stopKeyboardMovement();
+    closeAllModals();
+    setTradePickerOpen(true);
+  }, [closeAllModals, stopKeyboardMovement]);
+
+  const openStallModal = useCallback(
+    (viewOwnerId: string | null = null): void => {
+      stopKeyboardMovement();
+      closeAllModals();
+      setStallViewOwnerId(viewOwnerId);
+      setStallModalOpen(true);
+    },
+    [closeAllModals, stopKeyboardMovement],
+  );
 
   const openWorldMap = useCallback((): void => {
     stopKeyboardMovement();
@@ -809,9 +859,18 @@ export function GameWorldScreen({
         );
       }
       engineRef.current?.pushSnapshot(snapshot);
+      latestSnapshotRef.current = snapshot;
       const selfSnap = snapshot.players.find((p) => p.id === selfState.characterId);
       if (selfSnap) {
         selfPosRef.current = { x: selfSnap.x, z: selfSnap.z };
+      }
+      const nextStalls = snapshot.stalls ?? [];
+      const nextStallSig = nextStalls
+        .map((s) => `${s.ownerId}:${s.title}:${s.itemCount}:${s.minPrice}`)
+        .join('|');
+      if (nextStallSig !== stallsSigRef.current) {
+        stallsSigRef.current = nextStallSig;
+        setMapStalls(nextStalls);
       }
       setOnlineInMap(snapshot.players.length);
       setRiftStatus(snapshot.rift ?? null);
@@ -992,6 +1051,27 @@ export function GameWorldScreen({
       setPendingPartyInvite(invite);
     };
 
+    const handleTradeInvite = (invite: TradeInviteEvent): void => {
+      soundEngine.play('pickup');
+      setPendingTradeInvite(invite);
+    };
+
+    const handleTradeUpdate = (session: TradeSessionState): void => {
+      setPendingTradeInvite(null);
+      setTradePickerOpen(false);
+      setTradeSession(session);
+    };
+
+    const handleTradeClosed = (event: TradeClosedEvent): void => {
+      setTradeSession(null);
+      if (event.reason === 'completed') soundEngine.play('levelUp');
+      setNotice(event.message);
+    };
+
+    const handleStallUpdate = (stall: PlayerStallDetail | null): void => {
+      setMyStall(stall);
+    };
+
     const handleRiftResult = (result: RiftCompletionEvent): void => {
       soundEngine.play(result.cleared ? 'legendary' : 'bossWarn');
       setRiftResult(result);
@@ -1028,6 +1108,10 @@ export function GameWorldScreen({
     socket.on('boss:aoe_detonate', handleBossAoeDetonate);
     socket.on('party:update', handlePartyUpdate);
     socket.on('party:invite', handlePartyInvite);
+    socket.on('trade:invite', handleTradeInvite);
+    socket.on('trade:update', handleTradeUpdate);
+    socket.on('trade:closed', handleTradeClosed);
+    socket.on('stall:update', handleStallUpdate);
     socket.on('rift:result', handleRiftResult);
     socket.on('chat:message', handleChat);
     socket.on('error:notice', handleNotice);
@@ -1045,13 +1129,17 @@ export function GameWorldScreen({
       socket.off('boss:aoe_detonate', handleBossAoeDetonate);
       socket.off('party:update', handlePartyUpdate);
       socket.off('party:invite', handlePartyInvite);
+      socket.off('trade:invite', handleTradeInvite);
+      socket.off('trade:update', handleTradeUpdate);
+      socket.off('trade:closed', handleTradeClosed);
+      socket.off('stall:update', handleStallUpdate);
       socket.off('rift:result', handleRiftResult);
       socket.off('chat:message', handleChat);
       socket.off('error:notice', handleNotice);
     };
   }, [socket, selfState.characterId]);
 
-  // 10Hz UI ticker
+  // 10Hz UI ticker (also refreshes Minimap cleanly at 5Hz without 60fps React spam)
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now();
@@ -1061,6 +1149,37 @@ export function GameWorldScreen({
       setPendingPartyInvite((prev) =>
         prev && now + serverClockOffsetRef.current < prev.expiresAt ? prev : null,
       );
+      setPendingTradeInvite((prev) =>
+        prev && now + serverClockOffsetRef.current < prev.expiresAt ? prev : null,
+      );
+      minimapCounterRef.current = (minimapCounterRef.current + 1) % 2;
+      if (minimapCounterRef.current === 0 && latestSnapshotRef.current) {
+        const snap = latestSnapshotRef.current;
+        const selfPartyId =
+          snap.players.find((p) => p.id === selfState.characterId)?.partyId ?? null;
+        setMinimapData({
+          mapId: snap.mapId,
+          selfPos: { ...selfPosRef.current },
+          players: snap.players.map((p) => ({
+            id: p.id,
+            name: p.name,
+            x: p.x,
+            z: p.z,
+            isSelf: p.id === selfState.characterId,
+            isParty:
+              p.id !== selfState.characterId &&
+              selfPartyId !== null &&
+              p.partyId === selfPartyId,
+          })),
+          monsters: snap.monsters.map((m) => ({
+            id: m.id,
+            monsterId: m.monsterId,
+            x: m.x,
+            z: m.z,
+          })),
+          stalls: snap.stalls ?? [],
+        });
+      }
       setActiveBubbles((prev) => {
         let changed = false;
         const next: Record<string, ActiveBubble> = {};
@@ -1136,6 +1255,21 @@ export function GameWorldScreen({
       if (event.code === 'KeyN') {
         event.preventDefault();
         toggleMute();
+        return;
+      }
+
+      if (event.code === 'KeyT') {
+        event.preventDefault();
+        if (tradeSession) return;
+        if (tradePickerOpen) setTradePickerOpen(false);
+        else openTradePicker();
+        return;
+      }
+
+      if (event.code === 'KeyB') {
+        event.preventDefault();
+        if (stallModalOpen) setStallModalOpen(false);
+        else openStallModal(null);
         return;
       }
 
@@ -1268,7 +1402,9 @@ export function GameWorldScreen({
           craftingOpen ||
           bankOpen ||
           settingsOpen ||
-          worldMapOpen
+          worldMapOpen ||
+          tradePickerOpen ||
+          stallModalOpen
         ) {
           closeAllModals();
           return;
@@ -1291,7 +1427,10 @@ export function GameWorldScreen({
         craftingOpen ||
         bankOpen ||
         settingsOpen ||
-        worldMapOpen
+        worldMapOpen ||
+        tradePickerOpen ||
+        stallModalOpen ||
+        tradeSession !== null
       )
         return;
 
@@ -1371,7 +1510,12 @@ export function GameWorldScreen({
     bankOpen,
     settingsOpen,
     worldMapOpen,
+    tradePickerOpen,
+    stallModalOpen,
+    tradeSession,
     openWorldMap,
+    openTradePicker,
+    openStallModal,
     closeAllModals,
     handleToggleMount,
     toggleMute,
@@ -1416,6 +1560,26 @@ export function GameWorldScreen({
               style={{ display: 'none' }}
               className="absolute top-0 left-0 flex-col items-center gap-1 will-change-transform"
             >
+              {(() => {
+                const stall = mapStalls.find((s) => s.ownerId === player.id);
+                if (!stall) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      soundEngine.play('pickup');
+                      openStallModal(isSelf ? null : stall.ownerId);
+                    }}
+                    className="pointer-events-auto rounded-lg border-2 border-amber-300 bg-gradient-to-r from-amber-950/95 via-slate-950/95 to-emerald-950/95 px-2.5 py-0.5 text-[11px] font-black text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.55)] hover:scale-105 transition cursor-pointer whitespace-nowrap"
+                  >
+                    🏪 {stall.title}{' '}
+                    <span className="text-emerald-300 font-mono text-[10px]">
+                      ({stall.itemCount})
+                    </span>
+                  </button>
+                );
+              })()}
               {bubble && (
                 <div className="relative max-w-[220px] rounded-xl border border-white/25 bg-slate-950/90 px-3 py-1.5 text-center text-xs font-medium text-white shadow-[0_4px_18px_rgba(0,0,0,0.65)] break-words">
                   {bubble.text}
@@ -1703,6 +1867,10 @@ export function GameWorldScreen({
         onUpdateHudLayout={updateHudLayout}
         onToggleHudLock={toggleHudLock}
         onOpenWorldMap={openWorldMap}
+        onOpenTrade={openTradePicker}
+        onOpenStall={() => openStallModal(null)}
+        hasActiveStall={myStall !== null}
+        mapStallCount={mapStalls.filter((s) => s.ownerId !== selfState.characterId).length}
         onToggleDayNight={() => setDayNight((prev) => (prev === 'day' ? 'night' : 'day'))}
         onToggleMute={toggleMute}
         onOpenSettings={() => {
@@ -1814,6 +1982,26 @@ export function GameWorldScreen({
         </FloatingHudPanel>
       )}
 
+      {settings.ui.hudVisible && settings.ui.minimap && (
+        <FloatingHudPanel
+          panelKey="minimap"
+          label="มินิแมป"
+          anchorClass="bottom-4 right-4"
+          transformOrigin="bottom right"
+          layout={settings.hudLayout.minimap}
+          locked={settings.hudLocked}
+          onChangeLayout={updateHudLayout}
+        >
+          <MinimapPanel
+            data={minimapData}
+            onWalkTo={handleAutoWalkTo}
+            onOpenWorldMap={openWorldMap}
+            onViewStall={(ownerId) => openStallModal(ownerId === selfState.characterId ? null : ownerId)}
+            onHide={() => updateUiSettings({ minimap: false })}
+          />
+        </FloatingHudPanel>
+      )}
+
       {settings.ui.hudVisible && settings.ui.hotbar && (
         <FloatingHudPanel
           panelKey="hotbar"
@@ -1870,7 +2058,11 @@ export function GameWorldScreen({
 
       {/* Compact Quick-Restore Dock when individual UI panels are closed */}
       {settings.ui.hudVisible && hiddenPanels.length > 0 && (
-        <div className="pointer-events-auto fixed bottom-4 right-4 z-30 max-w-xs rounded-2xl border border-cyan-500/45 bg-slate-950/90 backdrop-blur-md p-2 shadow-2xl">
+        <div
+          className={`pointer-events-auto fixed right-4 z-30 max-w-xs rounded-2xl border border-cyan-500/45 bg-slate-950/90 backdrop-blur-md p-2 shadow-2xl ${
+            settings.ui.minimap ? 'bottom-[242px]' : 'bottom-4'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5 mb-1.5 border-b border-slate-800 text-[10px]">
             <span className="font-black text-cyan-300">👁 หน้าต่างที่ซ่อนอยู่ ({hiddenPanels.length})</span>
             <div className="flex items-center gap-1">
@@ -1939,6 +2131,42 @@ export function GameWorldScreen({
             setRiftModalOpen(true);
           }}
           onClose={() => setWorldMapOpen(false)}
+        />
+      )}
+
+      {(tradeSession !== null || tradePickerOpen) && (
+        <TradeModal
+          socket={socket}
+          selfState={selfState}
+          session={tradeSession}
+          onlinePlayers={playersMeta}
+          onNotify={(message) => setNotice(message)}
+          onClosePicker={() => setTradePickerOpen(false)}
+        />
+      )}
+
+      {pendingTradeInvite !== null && tradeSession === null && (
+        <TradeInviteToast
+          invite={pendingTradeInvite}
+          approxServerNow={approxServerNow}
+          socket={socket}
+          onClear={() => setPendingTradeInvite(null)}
+          onNotify={(message) => setNotice(message)}
+        />
+      )}
+
+      {stallModalOpen && (
+        <PlayerStallModal
+          socket={socket}
+          selfState={selfState}
+          myStall={myStall}
+          mapStalls={mapStalls}
+          initialViewOwnerId={stallViewOwnerId}
+          onNotify={(message) => setNotice(message)}
+          onClose={() => {
+            setStallModalOpen(false);
+            setStallViewOwnerId(null);
+          }}
         />
       )}
 

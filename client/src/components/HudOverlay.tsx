@@ -64,6 +64,10 @@ interface HudOverlayProps {
   readonly onUpdateHudLayout: (panel: UiPanelKey, next: HudPanelLayout) => void;
   readonly onToggleHudLock: () => void;
   readonly onOpenWorldMap: () => void;
+  readonly onOpenTrade: () => void;
+  readonly onOpenStall: () => void;
+  readonly hasActiveStall: boolean;
+  readonly mapStallCount: number;
   readonly onToggleDayNight: () => void;
   readonly onToggleMute: () => void;
   readonly onOpenSettings: () => void;
@@ -117,6 +121,10 @@ export function HudOverlay({
   onUpdateHudLayout,
   onToggleHudLock,
   onOpenWorldMap,
+  onOpenTrade,
+  onOpenStall,
+  hasActiveStall,
+  mapStallCount,
   onToggleDayNight,
   onToggleMute,
   onOpenSettings,
@@ -583,6 +591,29 @@ export function HudOverlay({
             className="rounded-xl border border-amber-400/70 bg-amber-500/20 px-2.5 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.25)]"
           >
             🗺️ แผนที่ [M]
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTrade}
+            title="แลกเปลี่ยนไอเทมและ Gold กับผู้เล่นอื่น [T]"
+            className="rounded-xl border border-fuchsia-400/65 bg-fuchsia-500/20 px-2.5 py-1.5 text-xs font-black text-fuchsia-200 hover:bg-fuchsia-500/35 cursor-pointer"
+          >
+            🤝 เทรด [T]
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenStall}
+            title="ตั้งร้านค้าขายของให้ผู้เล่นอื่น หรือดูร้านค้าในแมป [B]"
+            className={`rounded-xl border px-2.5 py-1.5 text-xs font-black transition cursor-pointer ${
+              hasActiveStall
+                ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.35)] animate-pulse'
+                : 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/30'
+            }`}
+          >
+            🏪 {hasActiveStall ? 'กำลังขาย' : 'ตั้งร้าน [B]'}
+            {mapStallCount > 0 && !hasActiveStall ? ` (${mapStallCount})` : ''}
           </button>
 
           {selfState.isGm && onToggleGmTools && (

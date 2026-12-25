@@ -35,6 +35,7 @@ import type {
   NoticeCode,
   PartyInviteEvent,
   PartyState,
+  PlayerStallDetail,
   QuestId,
   RiftCompletionEvent,
   RiftStatusSnapshot,
@@ -44,6 +45,9 @@ import type {
   SkillId,
   SkillTreeNodeId,
   StatKey,
+  TradeClosedEvent,
+  TradeInviteEvent,
+  TradeSessionState,
   UpgradeResult,
   Vec2,
   WarpPortalId,
@@ -58,6 +62,8 @@ import type {
 import { GameLoop } from './gameLoop.js';
 import { PartyManager } from './partyManager.js';
 import { RiftManager } from './riftManager.js';
+import { StallManager } from './stallManager.js';
+import { TradeManager } from './tradeManager.js';
 import type { ChatResult, SaveReason, WorldCallbacks, WorldPlayer } from './worldTypes.js';
 
 export function mapRoomName(mapId: MapId): string {
@@ -89,6 +95,10 @@ export interface WorldManagerCallbacks {
   readonly onBossAoeDetonate?: (room: string, event: BossAoeDetonateEvent) => void;
   readonly onPartyUpdate?: (socketId: string, party: PartyState | null) => void;
   readonly onPartyInvite?: (socketId: string, invite: PartyInviteEvent) => void;
+  readonly onTradeInvite?: (socketId: string, invite: TradeInviteEvent) => void;
+  readonly onTradeUpdate?: (socketId: string, session: TradeSessionState) => void;
+  readonly onTradeClosed?: (socketId: string, event: TradeClosedEvent) => void;
+  readonly onStallUpdate?: (socketId: string, stall: PlayerStallDetail | null) => void;
   readonly onPlayerWarped?: (transfer: PlayerRoomTransfer) => void;
   readonly onRiftResult?: (socketId: string, result: RiftCompletionEvent) => void;
   readonly onAuditLog?: (entry: AuditLogInput) => void;
@@ -104,6 +114,8 @@ export class WorldManager {
   private readonly playerMap = new Map<string, MapId>();
   private readonly partyManager = new PartyManager();
   private readonly riftManager: RiftManager;
+  private readonly tradeManager: TradeManager;
+  private readonly stallManager: StallManager;
   private readonly callbacks: WorldManagerCallbacks;
   private riftTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -113,6 +125,45 @@ export class WorldManager {
   ) {
     this.callbacks = callbacks;
     this.partyManager.setGlobalLookup((characterId) => this.getPlayer(characterId));
+
+    const getPlayerWithMap = (
+      characterId: string,
+    ): { mapId: MapId; player: WorldPlayer } | null => {
+      const mapId = this.playerMap.get(characterId);
+      if (!mapId) return null;
+      const player = this.maps.get(mapId)?.getPlayer(characterId);
+      if (!player) return null;
+      return { mapId, player };
+    };
+
+    const syncAndSave = (characterId: string, reason: 'trade' | 'stall'): SelfState | null => {
+      const loop = this.getPlayerLoop(characterId);
+      const player = loop?.getPlayer(characterId);
+      if (!loop || !player) return null;
+      const selfState = loop.toSelfState(player);
+      this.callbacks.onSaveCharacter?.(loop.toPersistPayload(player), reason);
+      this.callbacks.onSelfUpdate?.(player.socketId, selfState);
+      return selfState;
+    };
+
+    this.stallManager = new StallManager({
+      getPlayerWithMap,
+      isTrading: (charId) => this.tradeManager.isTrading(charId),
+      onStallUpdate: (socketId, stall) => this.callbacks.onStallUpdate?.(socketId, stall),
+      onNotice: (socketId, message) => this.callbacks.onNotice?.(socketId, 'invalid_intent', message),
+      onSyncAndSave: (charId, reason) => syncAndSave(charId, reason),
+    });
+
+    this.tradeManager = new TradeManager({
+      getPlayerWithMap,
+      hasActiveStall: (charId) => this.stallManager.hasActiveStall(charId),
+      onTradeInvite: (socketId, invite) => this.callbacks.onTradeInvite?.(socketId, invite),
+      onTradeUpdate: (socketId, session) => this.callbacks.onTradeUpdate?.(socketId, session),
+      onTradeClosed: (socketId, event) => this.callbacks.onTradeClosed?.(socketId, event),
+      onSyncAndSave: (charId, reason) => {
+        syncAndSave(charId, reason);
+      },
+    });
 
     const now = options?.now ?? Date.now();
     for (const mapId of OVERWORLD_MAP_IDS) {
@@ -144,7 +195,10 @@ export class WorldManager {
 
   private createRoomBoundCallbacks(room: string, allowPortals: boolean): WorldCallbacks {
     return {
-      onSnapshot: (_mapId, snapshot) => this.callbacks.onSnapshot(room, snapshot),
+      onSnapshot: (mapId, snapshot) => {
+        const stalls = this.stallManager.getMapStallSummaries(mapId);
+        this.callbacks.onSnapshot(room, stalls.length > 0 ? { ...snapshot, stalls } : snapshot);
+      },
       onDamage: (_mapId, event) => this.callbacks.onDamage?.(room, event),
       onCastStart: (_mapId, event) => this.callbacks.onCastStart?.(room, event),
       onCastCancel: (_mapId, casterId) => this.callbacks.onCastCancel?.(room, casterId),
@@ -262,7 +316,9 @@ export class WorldManager {
   }
 
   buildSnapshot(mapId: MapId, now: number = Date.now()): WorldSnapshot {
-    return this.getMap(mapId).buildSnapshot(now);
+    const snap = this.getMap(mapId).buildSnapshot(now);
+    const stalls = this.stallManager.getMapStallSummaries(mapId);
+    return stalls.length > 0 ? { ...snap, stalls } : snap;
   }
 
   addPlayer(
@@ -290,6 +346,9 @@ export class WorldManager {
     readonly remainingSnapshot: WorldSnapshot | null;
     readonly payload: CharacterPersistPayload | null;
   } {
+    this.tradeManager.cancelForPlayer(characterId, 'disconnected');
+    this.stallManager.closeStall(characterId);
+
     const riftInst = this.riftManager.getInstanceForPlayer(characterId);
     if (riftInst) {
       const payload = riftInst.loop.removePlayer(characterId);
@@ -330,6 +389,8 @@ export class WorldManager {
     if (!check.ok) return check;
 
     const player = check.data;
+    this.tradeManager.cancelForPlayer(characterId, 'disconnected');
+    this.stallManager.closeStall(characterId, '🏪 ปิดร้านค้าส่วนตัวอัตโนมัติเนื่องจากวาร์ปเปลี่ยนแผนที่');
     const portal = WARP_PORTALS[portalId];
     const targetLoop = this.getMap(portal.targetMapId);
 
@@ -402,6 +463,8 @@ export class WorldManager {
 
     const targetLoop = this.getMap(targetMapId);
     const spawn = MAPS[targetMapId].playerSpawn;
+    this.tradeManager.cancelForPlayer(characterId, 'disconnected');
+    this.stallManager.closeStall(characterId, '🏪 ปิดร้านค้าส่วนตัวอัตโนมัติเนื่องจากเดินทางข้ามแผนที่');
 
     const carriedSelf = sourceLoop.toSelfState(player);
     const carriedPartyId = player.partyId;
@@ -597,10 +660,16 @@ export class WorldManager {
   // --- Delegated Player Intents ---
 
   setMoveTo(characterId: string, target: Vec2): boolean {
+    if (this.stallManager.hasActiveStall(characterId)) {
+      this.stallManager.closeStall(characterId, '🏪 ปิดร้านค้าส่วนตัวอัตโนมัติเนื่องจากเริ่มเคลื่อนที่');
+    }
     return this.getPlayerLoop(characterId)?.setMoveTo(characterId, target) ?? false;
   }
 
   setMoveDir(characterId: string, dir: MoveDirIntent): boolean {
+    if ((dir.dx !== 0 || dir.dz !== 0) && this.stallManager.hasActiveStall(characterId)) {
+      this.stallManager.closeStall(characterId, '🏪 ปิดร้านค้าส่วนตัวอัตโนมัติเนื่องจากเริ่มเคลื่อนที่');
+    }
     return this.getPlayerLoop(characterId)?.setMoveDir(characterId, dir) ?? false;
   }
 
@@ -790,6 +859,76 @@ export class WorldManager {
     const loop = this.getPlayerLoop(characterId);
     if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
     return loop.kickPartyMember(characterId, targetCharacterId);
+  }
+
+  // --- Direct Player-to-Player Trade ---
+
+  requestTrade(
+    characterId: string,
+    targetCharacterId: string,
+    now: number = Date.now(),
+  ): AckResult<{ invitedName: string }> {
+    return this.tradeManager.requestTrade(characterId, targetCharacterId, now);
+  }
+
+  respondTradeInvite(
+    characterId: string,
+    inviteId: string,
+    accept: boolean,
+    now: number = Date.now(),
+  ): AckResult<TradeSessionState | null> {
+    return this.tradeManager.respondInvite(characterId, inviteId, accept, now);
+  }
+
+  setTradeOffer(
+    characterId: string,
+    items: ReadonlyArray<{ itemId: ItemId; quantity: number }>,
+    gold: number,
+  ): AckResult<TradeSessionState> {
+    return this.tradeManager.setOffer(characterId, items, gold);
+  }
+
+  lockTradeOffer(characterId: string): AckResult<TradeSessionState> {
+    return this.tradeManager.lockOffer(characterId);
+  }
+
+  confirmTrade(
+    characterId: string,
+  ): AckResult<{ completed: boolean; session: TradeSessionState | null }> {
+    return this.tradeManager.confirmTrade(characterId);
+  }
+
+  cancelTrade(characterId: string): AckResult<{ cancelled: true }> {
+    this.tradeManager.cancelForPlayer(characterId, 'cancelled');
+    return { ok: true, data: { cancelled: true } };
+  }
+
+  // --- Personal Player Stalls (Vending Shops) ---
+
+  openPlayerStall(
+    characterId: string,
+    title: string,
+    items: ReadonlyArray<{ itemId: ItemId; quantity: number; priceGold: number }>,
+  ): AckResult<PlayerStallDetail> {
+    return this.stallManager.openStall(characterId, title, items);
+  }
+
+  closePlayerStall(characterId: string): AckResult<{ closed: true }> {
+    this.stallManager.closeStall(characterId);
+    return { ok: true, data: { closed: true } };
+  }
+
+  viewPlayerStall(viewerId: string, ownerId: string): AckResult<PlayerStallDetail> {
+    return this.stallManager.viewStall(viewerId, ownerId);
+  }
+
+  buyFromPlayerStall(
+    buyerId: string,
+    ownerId: string,
+    slotIndex: number,
+    quantity: number,
+  ): AckResult<{ stall: PlayerStallDetail | null; state: SelfState }> {
+    return this.stallManager.buyFromStall(buyerId, ownerId, slotIndex, quantity);
   }
 
   handleChat(characterId: string, rawText: string, now: number = Date.now()): {

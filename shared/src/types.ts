@@ -1198,6 +1198,7 @@ export interface WorldSnapshot {
   field: FieldState;
   rift?: RiftStatusSnapshot | null;
   resourceNodes?: ResourceNodeSnapshot[];
+  stalls?: PlayerStallSummary[];
 }
 
 /** Private state sent only to the owning client. */
@@ -1330,6 +1331,78 @@ export interface PartyInviteEvent {
   expiresAt: number;
 }
 
+// ---------------------------------------------------------------------------
+// Direct Player-to-Player Trade & Personal Vending Stall Contracts
+// ---------------------------------------------------------------------------
+
+export const TRADE_MAX_ITEMS = 8;
+export const TRADE_INVITE_TTL_MS = 25_000;
+export const TRADE_MAX_RANGE = 18;
+
+export interface TradeOfferItem {
+  itemId: ItemId;
+  quantity: number;
+  upgradeLevel: number;
+}
+
+export interface TradeSideState {
+  characterId: string;
+  name: string;
+  items: TradeOfferItem[];
+  gold: number;
+  locked: boolean;
+  confirmed: boolean;
+}
+
+export interface TradeSessionState {
+  tradeId: string;
+  self: TradeSideState;
+  partner: TradeSideState;
+}
+
+export interface TradeInviteEvent {
+  inviteId: string;
+  fromId: string;
+  fromName: string;
+  expiresAt: number;
+}
+
+export interface TradeClosedEvent {
+  tradeId: string;
+  reason: 'completed' | 'cancelled' | 'disconnected' | 'error';
+  message: string;
+}
+
+export const STALL_MAX_ITEMS = 8;
+export const STALL_TITLE_MIN = 2;
+export const STALL_TITLE_MAX = 32;
+
+export interface StallItemListing {
+  slotIndex: number;
+  itemId: ItemId;
+  quantity: number;
+  upgradeLevel: number;
+  priceGold: number;
+}
+
+export interface PlayerStallSummary {
+  ownerId: string;
+  ownerName: string;
+  title: string;
+  x: number;
+  z: number;
+  itemCount: number;
+  minPrice: number;
+}
+
+export interface PlayerStallDetail {
+  ownerId: string;
+  ownerName: string;
+  mapId: MapId;
+  title: string;
+  items: StallItemListing[];
+}
+
 export interface BossAoeDetonateEvent {
   id: string;
   x: number;
@@ -1433,6 +1506,36 @@ export interface ClientToServerEvents {
     payload: { itemId: ItemId; quantity: number },
     ack: Ack<{ bank: BankEntry[]; state: SelfState }>,
   ) => void;
+  'trade:request': (
+    payload: { targetCharacterId: string },
+    ack: Ack<{ invitedName: string }>,
+  ) => void;
+  'trade:respond': (
+    payload: { inviteId: string; accept: boolean },
+    ack: Ack<TradeSessionState | null>,
+  ) => void;
+  'trade:set_offer': (
+    payload: { items: Array<{ itemId: ItemId; quantity: number }>; gold: number },
+    ack: Ack<TradeSessionState>,
+  ) => void;
+  'trade:lock': (ack: Ack<TradeSessionState>) => void;
+  'trade:confirm': (
+    ack: Ack<{ completed: boolean; session: TradeSessionState | null }>,
+  ) => void;
+  'trade:cancel': (ack: Ack<{ cancelled: true }>) => void;
+  'stall:open': (
+    payload: {
+      title: string;
+      items: Array<{ itemId: ItemId; quantity: number; priceGold: number }>;
+    },
+    ack: Ack<PlayerStallDetail>,
+  ) => void;
+  'stall:close': (ack: Ack<{ closed: true }>) => void;
+  'stall:view': (payload: { ownerId: string }, ack: Ack<PlayerStallDetail>) => void;
+  'stall:buy': (
+    payload: { ownerId: string; slotIndex: number; quantity: number },
+    ack: Ack<{ stall: PlayerStallDetail | null; state: SelfState }>,
+  ) => void;
   'chat:send': (payload: { text: string }) => void;
   'player:respawn': () => void;
 }
@@ -1451,6 +1554,10 @@ export interface ServerToClientEvents {
   'chat:message': (message: ChatMessage) => void;
   'party:update': (party: PartyState | null) => void;
   'party:invite': (invite: PartyInviteEvent) => void;
+  'trade:invite': (invite: TradeInviteEvent) => void;
+  'trade:update': (session: TradeSessionState) => void;
+  'trade:closed': (event: TradeClosedEvent) => void;
+  'stall:update': (stall: PlayerStallDetail | null) => void;
   'boss:aoe_detonate': (event: BossAoeDetonateEvent) => void;
   'rift:result': (result: RiftCompletionEvent) => void;
   'session:kicked': (payload: { reason: 'duplicate_login' | 'banned' | 'server_shutdown' }) => void;

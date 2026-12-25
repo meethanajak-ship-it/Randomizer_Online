@@ -32,6 +32,7 @@ export interface UiVisibilitySettings {
   readonly characterHud: boolean;
   readonly topRightBar: boolean;
   readonly fieldBanner: boolean;
+  readonly minimap: boolean;
   readonly questTracker: boolean;
   readonly partyPanel: boolean;
   readonly chatBox: boolean;
@@ -69,6 +70,7 @@ export const DEFAULT_HUD_LAYOUT: HudLayoutMap = {
   characterHud: DEFAULT_HUD_PANEL_LAYOUT,
   topRightBar: DEFAULT_HUD_PANEL_LAYOUT,
   fieldBanner: DEFAULT_HUD_PANEL_LAYOUT,
+  minimap: DEFAULT_HUD_PANEL_LAYOUT,
   questTracker: DEFAULT_HUD_PANEL_LAYOUT,
   partyPanel: DEFAULT_HUD_PANEL_LAYOUT,
   chatBox: DEFAULT_HUD_PANEL_LAYOUT,
@@ -119,6 +121,7 @@ export const DEFAULT_UI_VISIBILITY: UiVisibilitySettings = {
   characterHud: true,
   topRightBar: true,
   fieldBanner: true,
+  minimap: true,
   questTracker: true,
   partyPanel: true,
   chatBox: true,
@@ -264,6 +267,7 @@ export function loadGameSettings(): GameSettings {
         characterHud: asBool(rawUi['characterHud'], DEFAULT_UI_VISIBILITY.characterHud),
         topRightBar: asBool(rawUi['topRightBar'], DEFAULT_UI_VISIBILITY.topRightBar),
         fieldBanner: asBool(rawUi['fieldBanner'], DEFAULT_UI_VISIBILITY.fieldBanner),
+        minimap: asBool(rawUi['minimap'], DEFAULT_UI_VISIBILITY.minimap),
         questTracker: asBool(rawUi['questTracker'], DEFAULT_UI_VISIBILITY.questTracker),
         partyPanel: asBool(rawUi['partyPanel'], DEFAULT_UI_VISIBILITY.partyPanel),
         chatBox: asBool(rawUi['chatBox'], DEFAULT_UI_VISIBILITY.chatBox),
@@ -274,6 +278,7 @@ export function loadGameSettings(): GameSettings {
         characterHud: parseHudPanelLayout(rawLayout['characterHud']),
         topRightBar: parseHudPanelLayout(rawLayout['topRightBar']),
         fieldBanner: parseHudPanelLayout(rawLayout['fieldBanner']),
+        minimap: parseHudPanelLayout(rawLayout['minimap']),
         questTracker: parseHudPanelLayout(rawLayout['questTracker']),
         partyPanel: parseHudPanelLayout(rawLayout['partyPanel']),
         chatBox: parseHudPanelLayout(rawLayout['chatBox']),

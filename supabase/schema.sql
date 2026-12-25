@@ -1,0 +1,196 @@
+-- =============================================================================
+-- RANDOMIZER ONLINE - Supabase schema
+-- Run in Supabase SQL Editor. Safe to re-run (idempotent).
+--
+-- Security model:
+--   * Client (anon key + user JWT) can only SELECT its own rows (RLS).
+--   * ALL writes go through the authoritative game server using the
+--     service_role key, which bypasses RLS.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- Helpers
+-- -----------------------------------------------------------------------------
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- characters
+-- -----------------------------------------------------------------------------
+create table if not exists public.characters (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null references auth.users (id) on delete cascade,
+  slot           smallint not null check (slot between 1 and 3),
+  name           text not null,
+  job            text not null check (job in ('drifter', 'samurai', 'cybermage', 'gunner')),
+
+  base_level     smallint not null default 1 check (base_level between 1 and 99),
+  job_level      smallint not null default 1 check (job_level between 1 and 50),
+  base_exp       bigint   not null default 0 check (base_exp >= 0),
+  job_exp        bigint   not null default 0 check (job_exp >= 0),
+  status_points  integer  not null default 5 check (status_points >= 0),
+  skill_points   integer  not null default 0 check (skill_points >= 0),
+
+  str            smallint not null default 1 check (str between 1 and 99),
+  agi            smallint not null default 1 check (agi between 1 and 99),
+  vit            smallint not null default 1 check (vit between 1 and 99),
+  "int"          smallint not null default 1 check ("int" between 1 and 99),
+  dex            smallint not null default 1 check (dex between 1 and 99),
+  luk            smallint not null default 1 check (luk between 1 and 99),
+
+  hp             integer not null default 1 check (hp >= 0),
+  sp             integer not null default 0 check (sp >= 0),
+
+  gold           bigint not null default 50 check (gold >= 0),
+  chaos_affix    jsonb  null check (chaos_affix is null or jsonb_typeof(chaos_affix) = 'object'),
+  -- Rolled affix awaiting keep/replace; persisted so refreshing cannot reroll for free.
+  pending_affix  jsonb  null check (pending_affix is null or jsonb_typeof(pending_affix) = 'object'),
+  -- Hotbar layout (4 slots), owned by the server.
+  hotbar         jsonb  null check (hotbar is null or jsonb_typeof(hotbar) = 'array'),
+  -- Skill Tree levels per node (Phase 8), owned by the server.
+  skill_levels   jsonb  not null default '{}'::jsonb check (jsonb_typeof(skill_levels) = 'object'),
+
+  map_id         text not null default 'rift_nexus_01',
+  pos_x          real not null default 0,
+  pos_z          real not null default 0,
+
+  last_login_at  timestamptz null,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+
+  constraint characters_user_slot_key unique (user_id, slot),
+  -- Must match CHARACTER_NAME_PATTERN in @game/shared (EN letters, digits, _, Thai block).
+  constraint characters_name_format check (name ~ '^[A-Za-z0-9_\u0E00-\u0E7F]{3,16}$')
+);
+
+-- Case-insensitive unique names.
+create unique index if not exists characters_name_lower_key on public.characters (lower(name));
+create index if not exists characters_user_id_idx on public.characters (user_id);
+
+drop trigger if exists characters_set_updated_at on public.characters;
+create trigger characters_set_updated_at
+  before update on public.characters
+  for each row execute function public.set_updated_at();
+
+-- -----------------------------------------------------------------------------
+-- inventories
+-- -----------------------------------------------------------------------------
+create table if not exists public.inventories (
+  id             uuid primary key default gen_random_uuid(),
+  character_id   uuid not null references public.characters (id) on delete cascade,
+  item_id        text not null constraint inventories_item_id_check check (item_id in (
+                   'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
+                   'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
+                   'samurai_armor', 'cyber_cloak', 'chaos_dice'
+                 )),
+  quantity       integer  not null check (quantity > 0 and quantity <= 999),
+  equipped       boolean  not null default false,
+  upgrade_level  smallint not null default 0 check (upgrade_level between 0 and 10),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+
+  constraint inventories_character_item_key unique (character_id, item_id)
+);
+
+-- Safe idempotent migration for databases created before Phase 6.
+alter table public.inventories
+  add column if not exists upgrade_level smallint not null default 0 check (upgrade_level between 0 and 10);
+alter table public.inventories drop constraint if exists inventories_item_id_check;
+alter table public.inventories add constraint inventories_item_id_check check (item_id in (
+  'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
+  'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
+  'samurai_armor', 'cyber_cloak', 'chaos_dice'
+));
+
+create index if not exists inventories_character_id_idx on public.inventories (character_id);
+
+drop trigger if exists inventories_set_updated_at on public.inventories;
+create trigger inventories_set_updated_at
+  before update on public.inventories
+  for each row execute function public.set_updated_at();
+
+-- Safe idempotent migration for databases created before Phase 8.
+alter table public.characters
+  add column if not exists skill_levels jsonb not null default '{}'::jsonb check (jsonb_typeof(skill_levels) = 'object');
+
+-- -----------------------------------------------------------------------------
+-- account_roles (Phase 8: GM permissions & ban enforcement)
+-- -----------------------------------------------------------------------------
+create table if not exists public.account_roles (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  role        text not null default 'player' check (role in ('player', 'gm')),
+  is_banned   boolean not null default false,
+  ban_reason  text null,
+  banned_at   timestamptz null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+drop trigger if exists account_roles_set_updated_at on public.account_roles;
+create trigger account_roles_set_updated_at
+  before update on public.account_roles
+  for each row execute function public.set_updated_at();
+
+-- -----------------------------------------------------------------------------
+-- Row Level Security: clients are READ-ONLY on their own rows
+-- -----------------------------------------------------------------------------
+alter table public.characters    enable row level security;
+alter table public.characters    force  row level security;
+alter table public.inventories   enable row level security;
+alter table public.inventories   force  row level security;
+alter table public.account_roles enable row level security;
+alter table public.account_roles force  row level security;
+
+drop policy if exists "characters_select_own" on public.characters;
+create policy "characters_select_own"
+  on public.characters
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists "inventories_select_own" on public.inventories;
+create policy "inventories_select_own"
+  on public.inventories
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.characters c
+      where c.id = inventories.character_id
+        and c.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "account_roles_select_own" on public.account_roles;
+create policy "account_roles_select_own"
+  on public.account_roles
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+-- Defense in depth: no INSERT/UPDATE/DELETE policies exist, and the privileges
+-- are revoked too. Only service_role (game server) can write.
+revoke all on table public.characters    from anon;
+revoke all on table public.inventories   from anon;
+revoke all on table public.account_roles from anon;
+revoke insert, update, delete, truncate on table public.characters    from authenticated;
+revoke insert, update, delete, truncate on table public.inventories   from authenticated;
+revoke insert, update, delete, truncate on table public.account_roles from authenticated;
+grant select on table public.characters    to authenticated;
+grant select on table public.inventories   to authenticated;
+grant select on table public.account_roles to authenticated;
+grant all    on table public.characters    to service_role;
+grant all    on table public.inventories   to service_role;
+grant all    on table public.account_roles to service_role;
+
+-- Trigger helper must not be callable through the API.
+revoke execute on function public.set_updated_at() from public, anon, authenticated;

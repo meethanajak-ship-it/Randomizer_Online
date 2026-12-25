@@ -1,0 +1,814 @@
+/**
+ * Shared type definitions for RANDOMIZER ONLINE.
+ * Used by both the authoritative server and the client.
+ *
+ * World coordinates: gameplay happens on the ground plane (X/Z in Three.js).
+ * `Vec2.x` maps to world X and `Vec2.z` maps to world Z.
+ */
+
+// ---------------------------------------------------------------------------
+// Literal ID registries (runtime arrays + derived union types)
+// ---------------------------------------------------------------------------
+
+export const JOB_IDS = ['drifter', 'samurai', 'cybermage', 'gunner'] as const;
+export type JobId = (typeof JOB_IDS)[number];
+
+export const MONSTER_IDS = ['pixel_slime', 'mecha_wolf', 'oni_overlord'] as const;
+export type MonsterId = (typeof MONSTER_IDS)[number];
+
+export const SKILL_IDS = ['iaido_slash', 'plasma_bolt', 'rapid_shot', 'nano_heal'] as const;
+export type SkillId = (typeof SKILL_IDS)[number];
+
+export const ITEM_IDS = [
+  'red_potion',
+  'energy_drink',
+  'slime_core',
+  'cyber_chip',
+  'cursed_talisman',
+  'laser_katana',
+  'plasma_staff',
+  'neon_blaster',
+  'samurai_armor',
+  'cyber_cloak',
+  'chaos_dice',
+] as const;
+export type ItemId = (typeof ITEM_IDS)[number];
+
+export const NPC_IDS = ['npc_rift_merchant'] as const;
+export type NpcId = (typeof NPC_IDS)[number];
+
+export const MUTATION_TYPES = ['none', 'golden', 'giant', 'berserk', 'chaos'] as const;
+export type MutationType = (typeof MUTATION_TYPES)[number];
+
+export const FIELD_EVENT_IDS = [
+  'blood_moon',
+  'gold_rush',
+  'cyber_overclock',
+  'crit_storm',
+  'pixel_peace',
+] as const;
+export type FieldEventId = (typeof FIELD_EVENT_IDS)[number];
+
+export const AFFIX_TIERS = ['common', 'rare', 'epic', 'legendary'] as const;
+export type AffixTier = (typeof AFFIX_TIERS)[number];
+
+export const AFFIX_IDS = [
+  // common
+  'minor_might',
+  'minor_swift',
+  'minor_vigor',
+  'minor_mind',
+  'steady_hand',
+  'lucky_charm',
+  // rare
+  'brute_force',
+  'arcane_flow',
+  'blade_rhythm',
+  'keen_eye',
+  'coin_magnet',
+  // epic
+  'vampiric_edge',
+  'overclock_core',
+  'chrono_scholar',
+  'titan_blood',
+  // legendary
+  'multiverse_avatar',
+  'chaos_singularity',
+  'midas_rift',
+] as const;
+export type AffixId = (typeof AFFIX_IDS)[number];
+
+export const STAT_KEYS = ['str', 'agi', 'vit', 'int', 'dex', 'luk'] as const;
+export type StatKey = (typeof STAT_KEYS)[number];
+
+export const MAP_IDS = ['rift_nexus_01', 'cyber_shrine_02'] as const;
+export type MapId = (typeof MAP_IDS)[number];
+
+export const WARP_PORTAL_IDS = ['portal_nexus_to_shrine', 'portal_shrine_to_nexus'] as const;
+export type WarpPortalId = (typeof WARP_PORTAL_IDS)[number];
+
+export const SKILL_TREE_NODE_IDS = [
+  // samurai
+  'samurai_iaido_mastery',
+  'samurai_bushido_edge',
+  'samurai_iron_shogun',
+  // cybermage
+  'cybermage_plasma_mastery',
+  'cybermage_overclock_mind',
+  'cybermage_mana_conduit',
+  // gunner
+  'gunner_rapid_mastery',
+  'gunner_trigger_discipline',
+  'gunner_holo_reflex',
+  // drifter
+  'drifter_heal_mastery',
+  'drifter_rift_adaptability',
+  'drifter_nomad_fortune',
+] as const;
+export type SkillTreeNodeId = (typeof SKILL_TREE_NODE_IDS)[number];
+export type SkillLevels = Partial<Record<SkillTreeNodeId, number>>;
+
+/** Every modifier key an affix, equipment piece or buff can provide. */
+export const MODIFIER_KEYS = [
+  'str',
+  'agi',
+  'vit',
+  'int',
+  'dex',
+  'luk',
+  'atkFlat',
+  'matkFlat',
+  'defFlat',
+  'atkPct',
+  'matkPct',
+  'aspdPct',
+  'critFlat',
+  'maxHpPct',
+  'maxSpPct',
+  'lifestealPct',
+  'goldDropPct',
+  'expPct',
+  'castReductionPct',
+] as const;
+export type ModifierKey = (typeof MODIFIER_KEYS)[number];
+
+// ---------------------------------------------------------------------------
+// Primitive helpers
+// ---------------------------------------------------------------------------
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export type Stats = Record<StatKey, number>;
+export type Modifiers = Partial<Record<ModifierKey, number>>;
+
+export type DamageKind = 'physical' | 'magic';
+export type MonsterResist = 'none' | DamageKind;
+export type EntityState = 'idle' | 'moving' | 'attacking' | 'casting' | 'dead';
+/** Sprite facing for billboards: -1 = left, 1 = right. */
+export type Facing = -1 | 1;
+
+// ---------------------------------------------------------------------------
+// Persistent models (mirror of supabase/schema.sql, camelCase)
+// ---------------------------------------------------------------------------
+
+export interface ChaosAffix {
+  affixId: AffixId;
+  tier: AffixTier;
+  modifiers: Modifiers;
+  /** ISO-8601 timestamp set by the server. */
+  rolledAt: string;
+}
+
+export interface CharacterRecord {
+  id: string;
+  userId: string;
+  slot: number;
+  name: string;
+  job: JobId;
+  baseLevel: number;
+  jobLevel: number;
+  baseExp: number;
+  jobExp: number;
+  statusPoints: number;
+  skillPoints: number;
+  skillLevels: SkillLevels;
+  stats: Stats;
+  hp: number;
+  sp: number;
+  /** Stored as BIGINT; safe in JS up to Number.MAX_SAFE_INTEGER. */
+  gold: number;
+  chaosAffix: ChaosAffix | null;
+  /** Rolled affix awaiting a keep/replace decision. */
+  pendingAffix: ChaosAffix | null;
+  mapId: MapId;
+  posX: number;
+  posZ: number;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CharacterSummary {
+  id: string;
+  slot: number;
+  name: string;
+  job: JobId;
+  baseLevel: number;
+  jobLevel: number;
+  hasAffix: boolean;
+}
+
+export interface InventoryEntry {
+  itemId: ItemId;
+  quantity: number;
+  equipped: boolean;
+  /** Equipment upgrade level (+0..+10). Always 0 for non-equipment items. */
+  upgradeLevel: number;
+}
+
+export interface DerivedStats {
+  /** Base stats + all stat modifiers. */
+  effectiveStats: Stats;
+  maxHp: number;
+  maxSp: number;
+  atk: number;
+  matk: number;
+  def: number;
+  mdef: number;
+  hit: number;
+  flee: number;
+  /** Critical chance in percent (0-100). */
+  crit: number;
+  aspd: number;
+  attackDelayMs: number;
+  /** Multiplier applied to base cast time (0 = instant). */
+  castTimeMultiplier: number;
+  lifestealPct: number;
+  goldDropPct: number;
+  expPct: number;
+}
+
+// ---------------------------------------------------------------------------
+// Static definitions (game data tables)
+// ---------------------------------------------------------------------------
+
+export type HotbarSlot =
+  | { kind: 'skill'; skillId: SkillId }
+  | { kind: 'item'; itemId: ItemId }
+  | null;
+
+export type Hotbar = readonly [HotbarSlot, HotbarSlot, HotbarSlot, HotbarSlot];
+
+export interface JobDef {
+  id: JobId;
+  name: string;
+  nameTh: string;
+  theme: string;
+  baseStats: Stats;
+  baseAspd: number;
+  hpFactor: number;
+  spFactor: number;
+  attackKind: DamageKind;
+  /** Ranged jobs scale physical ATK with DEX instead of STR. */
+  ranged: boolean;
+  attackRange: number;
+  moveSpeed: number;
+  signatureSkill: SkillId;
+  defaultHotbar: Hotbar;
+  /** Placeholder pixel-art palette (hex strings). */
+  palette: { primary: string; secondary: string; accent: string };
+}
+
+export type MonsterTier = 'passive' | 'aggressive' | 'miniboss';
+
+export interface DropEntry {
+  itemId: ItemId;
+  /** Base chance 0..1. */
+  chance: number;
+  /** Rare drops are boosted by the berserk mutation. */
+  rare: boolean;
+  minQty: number;
+  maxQty: number;
+}
+
+export interface SpawnZone {
+  monsterId: MonsterId;
+  center: Vec2;
+  radius: number;
+  count: number;
+}
+
+export interface MapDef {
+  id: MapId;
+  name: string;
+  /** Inclusive walkable bounds on the ground plane. */
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  playerSpawn: Vec2;
+  spawnZones: readonly SpawnZone[];
+}
+
+export interface MonsterDef {
+  id: MonsterId;
+  name: string;
+  tier: MonsterTier;
+  level: number;
+  maxHp: number;
+  atkMin: number;
+  atkMax: number;
+  def: number;
+  mdef: number;
+  hit: number;
+  flee: number;
+  aspd: number;
+  moveSpeed: number;
+  aggroRange: number;
+  chaseRange: number;
+  attackRange: number;
+  baseExp: number;
+  jobExp: number;
+  goldMin: number;
+  goldMax: number;
+  drops: readonly DropEntry[];
+  respawnMs: number;
+  /** World-space billboard height before mutation scaling. */
+  size: number;
+  palette: { primary: string; secondary: string; accent: string };
+}
+
+export type SkillKind = 'physical' | 'magic' | 'heal';
+export type SkillTarget = 'enemy' | 'self';
+
+export interface SkillDef {
+  id: SkillId;
+  name: string;
+  nameTh: string;
+  job: JobId;
+  kind: SkillKind;
+  target: SkillTarget;
+  spCost: number;
+  cooldownMs: number;
+  /** Base cast time before DEX / affix / field reductions. 0 = instant. */
+  castTimeMs: number;
+  range: number;
+  /** Damage multiplier per hit (ignored for heals). */
+  damageMultiplier: number;
+  hits: number;
+  /** Heal base amount (0 for damage skills). Scales with INT. */
+  healBase: number;
+  description: string;
+}
+
+export type EquipSlot = 'weapon' | 'armor' | 'accessory';
+export type ItemCategory = 'consumable' | 'etc' | 'equipment' | 'special';
+
+export type ItemEffect =
+  | { type: 'heal_hp'; amount: number }
+  | { type: 'heal_sp'; amount: number }
+  | { type: 'equip'; slot: EquipSlot; bonus: Modifiers; jobs: readonly JobId[] }
+  | { type: 'reroll_affix' }
+  | { type: 'none' };
+
+export interface ItemDef {
+  id: ItemId;
+  name: string;
+  nameTh: string;
+  category: ItemCategory;
+  stackable: boolean;
+  maxStack: number;
+  /** Gold price when buying from NPC shop, or null if not sold by NPCs. */
+  buyPrice: number | null;
+  sellPrice: number;
+  /** Item use cooldown (consumables). */
+  cooldownMs: number;
+  effect: ItemEffect;
+  description: string;
+}
+
+export interface NpcDef {
+  id: NpcId;
+  name: string;
+  nameTh: string;
+  mapId: MapId;
+  x: number;
+  z: number;
+  shopItems: readonly ItemId[];
+}
+
+export interface WarpPortalDef {
+  id: WarpPortalId;
+  label: string;
+  labelTh: string;
+  fromMapId: MapId;
+  x: number;
+  z: number;
+  radius: number;
+  targetMapId: MapId;
+  targetX: number;
+  targetZ: number;
+  color: string;
+}
+
+export interface SkillTreeNodeDef {
+  id: SkillTreeNodeId;
+  job: JobId;
+  kind: 'active' | 'passive';
+  skillId?: SkillId;
+  name: string;
+  nameTh: string;
+  description: string;
+  maxLevel: number;
+  baseLevel: number;
+  requires?: { readonly nodeId: SkillTreeNodeId; readonly minLevel: number };
+  perLevelBonus: Modifiers;
+}
+
+export interface MutationDef {
+  id: MutationType;
+  name: string;
+  /** Spawn weight in percent (all weights sum to 100). */
+  weight: number;
+  sizeMultiplier: number;
+  hpMultiplier: number;
+  atkMultiplier: number;
+  /** Multiplier on attack delay (< 1 = faster attacks). */
+  attackDelayMultiplier: number;
+  moveSpeedMultiplier: number;
+  expMultiplier: number;
+  goldMultiplier: number;
+  rareDropMultiplier: number;
+  guaranteedDrop: ItemId | null;
+  /** Whether this mutation rolls a random physical/magic resistance. */
+  randomResist: boolean;
+  tint: string;
+}
+
+export interface FieldModifiers {
+  monsterAtkMultiplier: number;
+  expMultiplier: number;
+  goldMultiplier: number;
+  dropMultiplier: number;
+  /** Multiplier on player attack delay (< 1 = faster). */
+  playerAttackDelayMultiplier: number;
+  castTimeMultiplier: number;
+  critBonus: number;
+  regenMultiplier: number;
+  /** When true, aggressive monsters do not auto-aggro. */
+  monstersPassive: boolean;
+}
+
+export interface FieldLighting {
+  skyTop: string;
+  skyBottom: string;
+  ambientColor: string;
+  ambientIntensity: number;
+  sunColor: string;
+  sunIntensity: number;
+  fogColor: string;
+  fogDensity: number;
+  bloomStrength: number;
+}
+
+export interface FieldEventDef {
+  id: FieldEventId;
+  name: string;
+  nameTh: string;
+  description: string;
+  modifiers: FieldModifiers;
+  lighting: FieldLighting;
+}
+
+export interface AffixDef {
+  id: AffixId;
+  tier: AffixTier;
+  name: string;
+  nameTh: string;
+  modifiers: Modifiers;
+}
+
+// ---------------------------------------------------------------------------
+// Network snapshots (server -> client, 20Hz)
+// ---------------------------------------------------------------------------
+
+export interface EquippedVisuals {
+  weapon: ItemId | null;
+  armor: ItemId | null;
+  /** Highest upgrade level among currently equipped items (drives +7/+10 aura). */
+  maxUpgrade: number;
+}
+
+export interface PlayerSnapshot {
+  id: string;
+  name: string;
+  job: JobId;
+  x: number;
+  z: number;
+  facing: Facing;
+  state: EntityState;
+  hp: number;
+  maxHp: number;
+  sp: number;
+  maxSp: number;
+  baseLevel: number;
+  jobLevel: number;
+  castingSkill: SkillId | null;
+  /** Server time (ms) when the current cast completes. */
+  castEndsAt: number | null;
+  affixTier: AffixTier | null;
+  equippedVisuals: EquippedVisuals;
+  partyId: string | null;
+  isGm: boolean;
+}
+
+export interface MonsterSnapshot {
+  id: string;
+  monsterId: MonsterId;
+  mutation: MutationType;
+  resist: MonsterResist;
+  x: number;
+  z: number;
+  facing: Facing;
+  state: EntityState;
+  hp: number;
+  maxHp: number;
+  targetId: string | null;
+  scale: number;
+}
+
+export type GroundDropKind = 'gold' | 'item';
+
+export interface GroundDropSnapshot {
+  id: string;
+  kind: GroundDropKind;
+  itemId: ItemId | null;
+  amount: number;
+  x: number;
+  z: number;
+  /** Character with loot priority, or null if free for all. */
+  ownerId: string | null;
+  /** Party sharing loot priority with the killer, if any. */
+  ownerPartyId: string | null;
+  ownerUntil: number | null;
+  expiresAt: number;
+}
+
+export interface BossTelegraphSnapshot {
+  id: string;
+  casterId: string;
+  skillName: string;
+  skillNameTh: string;
+  x: number;
+  z: number;
+  radius: number;
+  startedAt: number;
+  detonatesAt: number;
+}
+
+export interface FieldState {
+  current: FieldEventId;
+  startedAt: number;
+  nextShiftAt: number;
+}
+
+export interface WorldSnapshot {
+  tick: number;
+  serverTime: number;
+  mapId: MapId;
+  players: PlayerSnapshot[];
+  monsters: MonsterSnapshot[];
+  drops: GroundDropSnapshot[];
+  telegraphs: BossTelegraphSnapshot[];
+  field: FieldState;
+}
+
+/** Private state sent only to the owning client. */
+export interface SelfState {
+  characterId: string;
+  name: string;
+  job: JobId;
+  mapId: MapId;
+  isGm: boolean;
+  baseLevel: number;
+  jobLevel: number;
+  baseExp: number;
+  baseExpToNext: number;
+  jobExp: number;
+  jobExpToNext: number;
+  statusPoints: number;
+  skillPoints: number;
+  skillLevels: SkillLevels;
+  stats: Stats;
+  derived: DerivedStats;
+  hp: number;
+  sp: number;
+  gold: number;
+  chaosAffix: ChaosAffix | null;
+  pendingAffix: ChaosAffix | null;
+  inventory: InventoryEntry[];
+  hotbar: Hotbar;
+  /** Server time (ms) when each skill becomes ready again. */
+  skillCooldowns: Partial<Record<SkillId, number>>;
+}
+
+// ---------------------------------------------------------------------------
+// Socket.io event contracts
+// ---------------------------------------------------------------------------
+
+export type AckResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type Ack<T> = (result: AckResult<T>) => void;
+
+export interface SocketAuth {
+  /** Supabase access token (JWT). */
+  token: string;
+}
+
+export interface CreateCharacterPayload {
+  slot: number;
+  name: string;
+  job: JobId;
+}
+
+export interface MoveDirIntent {
+  dx: -1 | 0 | 1;
+  dz: -1 | 0 | 1;
+}
+
+export type AffixChoice = 'keep' | 'replace';
+
+export interface DamageEvent {
+  sourceId: string;
+  targetId: string;
+  targetKind: 'player' | 'monster';
+  amount: number;
+  crit: boolean;
+  miss: boolean;
+  heal: boolean;
+  skillId: SkillId | null;
+  x: number;
+  z: number;
+}
+
+export interface CastEvent {
+  casterId: string;
+  skillId: SkillId;
+  durationMs: number;
+  endsAt: number;
+}
+
+export interface LevelUpEvent {
+  characterId: string;
+  kind: 'base' | 'job';
+  level: number;
+  x: number;
+  z: number;
+}
+
+export interface DiceResult {
+  current: ChaosAffix | null;
+  pending: ChaosAffix;
+}
+
+export interface UpgradeResult {
+  itemId: ItemId;
+  success: boolean;
+  previousLevel: number;
+  newLevel: number;
+  goldSpent: number;
+  state: SelfState;
+}
+
+export interface SellJunkResult {
+  soldCount: number;
+  earnedGold: number;
+  state: SelfState;
+}
+
+export interface PartyMemberInfo {
+  characterId: string;
+  name: string;
+  job: JobId;
+  baseLevel: number;
+  hp: number;
+  maxHp: number;
+  sp: number;
+  maxSp: number;
+}
+
+export interface PartyState {
+  id: string;
+  leaderId: string;
+  members: PartyMemberInfo[];
+}
+
+export interface PartyInviteEvent {
+  inviteId: string;
+  partyId: string;
+  fromId: string;
+  fromName: string;
+  expiresAt: number;
+}
+
+export interface BossAoeDetonateEvent {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  sentAt: number;
+}
+
+export type AnnouncementKind = 'boss_spawn' | 'boss_defeat' | 'legendary_affix' | 'system';
+
+export interface WorldAnnouncement {
+  id: string;
+  kind: AnnouncementKind;
+  message: string;
+  sentAt: number;
+}
+
+export type NoticeCode =
+  | 'invalid_intent'
+  | 'not_enough_sp'
+  | 'not_enough_gold'
+  | 'missing_item'
+  | 'on_cooldown'
+  | 'out_of_range'
+  | 'rate_limited'
+  | 'server_error';
+
+export interface ClientToServerEvents {
+  'character:list': (ack: Ack<CharacterSummary[]>) => void;
+  'character:create': (payload: CreateCharacterPayload, ack: Ack<CharacterSummary>) => void;
+  'character:delete': (payload: { characterId: string }, ack: Ack<{ characterId: string }>) => void;
+  'character:select': (payload: { characterId: string }, ack: Ack<SelfState>) => void;
+  'character:deselect': () => void;
+  'move:to': (payload: Vec2) => void;
+  'move:dir': (payload: MoveDirIntent) => void;
+  'attack:target': (payload: { monsterId: string }) => void;
+  'attack:stop': () => void;
+  'skill:use': (payload: { skillId: SkillId; targetId: string | null }) => void;
+  'item:use': (payload: { itemId: ItemId }) => void;
+  'item:equip': (payload: { itemId: ItemId; equip: boolean }) => void;
+  'item:upgrade': (payload: { itemId: ItemId }, ack: Ack<UpgradeResult>) => void;
+  'shop:buy': (payload: { itemId: ItemId; quantity: number }, ack: Ack<SelfState>) => void;
+  'shop:sell': (payload: { itemId: ItemId; quantity: number }, ack: Ack<SelfState>) => void;
+  'shop:sell_junk': (ack: Ack<SellJunkResult>) => void;
+  'drop:pickup': (payload: { dropId: string }) => void;
+  'stat:allocate': (payload: { stat: StatKey; amount: number }) => void;
+  'dice:roll': (ack: Ack<DiceResult>) => void;
+  'dice:resolve': (payload: { choice: AffixChoice }, ack: Ack<ChaosAffix | null>) => void;
+  'party:create': (ack: Ack<PartyState>) => void;
+  'party:invite': (
+    payload: { targetCharacterId: string },
+    ack: Ack<{ invitedName: string }>,
+  ) => void;
+  'party:respond': (
+    payload: { inviteId: string; accept: boolean },
+    ack: Ack<PartyState | null>,
+  ) => void;
+  'party:leave': (ack: Ack<{ left: true }>) => void;
+  'party:kick': (payload: { targetCharacterId: string }, ack: Ack<PartyState>) => void;
+  'warp:use': (payload: { portalId: WarpPortalId }, ack: Ack<{ mapId: MapId }>) => void;
+  'skill:upgrade': (payload: { nodeId: SkillTreeNodeId }, ack: Ack<SelfState>) => void;
+  'chat:send': (payload: { text: string }) => void;
+  'player:respawn': () => void;
+}
+
+export interface ServerToClientEvents {
+  'world:snapshot': (snapshot: WorldSnapshot) => void;
+  'self:update': (state: SelfState) => void;
+  'combat:damage': (event: DamageEvent) => void;
+  'cast:start': (event: CastEvent) => void;
+  'cast:cancel': (payload: { casterId: string }) => void;
+  'level:up': (event: LevelUpEvent) => void;
+  'field:shift': (field: FieldState) => void;
+  'world:announce': (announcement: WorldAnnouncement) => void;
+  'chat:message': (message: ChatMessage) => void;
+  'party:update': (party: PartyState | null) => void;
+  'party:invite': (invite: PartyInviteEvent) => void;
+  'boss:aoe_detonate': (event: BossAoeDetonateEvent) => void;
+  'session:kicked': (payload: { reason: 'duplicate_login' | 'banned' | 'server_shutdown' }) => void;
+  'error:notice': (payload: { code: NoticeCode; message: string }) => void;
+}
+
+export type InterServerEvents = Record<string, never>;
+
+export interface SocketData {
+  userId: string;
+  characterId: string | null;
+  isGm: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Runtime type guards (validate untrusted client input)
+// ---------------------------------------------------------------------------
+
+function includes<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value);
+}
+
+export const isJobId = (value: unknown): value is JobId => includes(JOB_IDS, value);
+export const isMonsterId = (value: unknown): value is MonsterId => includes(MONSTER_IDS, value);
+export const isSkillId = (value: unknown): value is SkillId => includes(SKILL_IDS, value);
+export const isItemId = (value: unknown): value is ItemId => includes(ITEM_IDS, value);
+export const isNpcId = (value: unknown): value is NpcId => includes(NPC_IDS, value);
+export const isMapId = (value: unknown): value is MapId => includes(MAP_IDS, value);
+export const isMutationType = (value: unknown): value is MutationType =>
+  includes(MUTATION_TYPES, value);
+export const isWarpPortalId = (value: unknown): value is WarpPortalId =>
+  includes(WARP_PORTAL_IDS, value);
+export const isSkillTreeNodeId = (value: unknown): value is SkillTreeNodeId =>
+  includes(SKILL_TREE_NODE_IDS, value);
+export const isStatKey = (value: unknown): value is StatKey => includes(STAT_KEYS, value);
+export const isFieldEventId = (value: unknown): value is FieldEventId =>
+  includes(FIELD_EVENT_IDS, value);
+export const isAffixId = (value: unknown): value is AffixId => includes(AFFIX_IDS, value);
+export const isAffixTier = (value: unknown): value is AffixTier => includes(AFFIX_TIERS, value);

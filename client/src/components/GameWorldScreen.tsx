@@ -1,0 +1,1207 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CHAT_BUBBLE_DURATION_MS,
+  ITEMS,
+  MONSTERS,
+  MUTATIONS,
+  NPCS,
+  SKILLS,
+  WARP_PORTALS,
+} from '@game/shared';
+import type {
+  BossAoeDetonateEvent,
+  CastEvent,
+  ChatMessage,
+  DamageEvent,
+  FieldEventId,
+  FieldState,
+  GroundDropKind,
+  HotbarSlot,
+  ItemId,
+  JobId,
+  LevelUpEvent,
+  MapId,
+  MonsterId,
+  MonsterResist,
+  MoveDirIntent,
+  MutationType,
+  NpcId,
+  PartyInviteEvent,
+  PartyState,
+  SelfState,
+  SkillId,
+  Vec2,
+  WarpPortalId,
+  WorldAnnouncement,
+  WorldSnapshot,
+} from '@game/shared';
+import {
+  GameEngine,
+  type DayNightMode,
+  type ProjectedDrop,
+  type ProjectedMonster,
+  type ProjectedNpc,
+  type ProjectedPlayer,
+  type ProjectedPortal,
+} from '../game/GameEngine';
+import { soundEngine } from '../lib/audio';
+import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { ChatBox } from './ChatBox';
+import { Hotbar, type LocalCastBar } from './Hotbar';
+import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
+import { InventoryPanel } from './InventoryPanel';
+import { NpcShopModal } from './NpcShopModal';
+import { PartyPanel } from './PartyPanel';
+import { SkillTreeModal } from './SkillTreeModal';
+import { StatusChaosModal } from './StatusChaosModal';
+
+interface GameWorldScreenProps {
+  readonly socket: GameClientSocket;
+  readonly selfState: SelfState;
+  readonly initialSnapshot: WorldSnapshot | null;
+  readonly onChangeCharacter: () => void;
+  readonly onLogout: () => void;
+}
+
+interface OverlayPlayerMeta {
+  readonly id: string;
+  readonly name: string;
+  readonly job: JobId;
+  readonly baseLevel: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly sp: number;
+  readonly maxSp: number;
+  readonly castingSkill: SkillId | null;
+  readonly partyId: string | null;
+  readonly isGm: boolean;
+}
+
+interface OverlayMonsterMeta {
+  readonly id: string;
+  readonly monsterId: MonsterId;
+  readonly mutation: MutationType;
+  readonly resist: MonsterResist;
+  readonly hp: number;
+  readonly maxHp: number;
+}
+
+interface OverlayDropMeta {
+  readonly id: string;
+  readonly kind: GroundDropKind;
+  readonly itemId: ItemId | null;
+  readonly amount: number;
+}
+
+interface OverlayNpcMeta {
+  readonly id: NpcId;
+  readonly name: string;
+  readonly nameTh: string;
+}
+
+interface OverlayPortalMeta {
+  readonly id: WarpPortalId;
+  readonly label: string;
+  readonly labelTh: string;
+  readonly color: string;
+}
+
+interface ActiveBubble {
+  readonly id: string;
+  readonly text: string;
+  readonly expiresAt: number;
+}
+
+interface FloatingDamage {
+  readonly id: number;
+  readonly text: string;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly style: 'normal' | 'crit' | 'miss' | 'heal' | 'incoming';
+}
+
+const MAX_CHAT_HISTORY = 50;
+const DAMAGE_LIFETIME_MS = 920;
+
+const MUTATION_BADGE_CLASS: Readonly<Record<Exclude<MutationType, 'none'>, string>> = {
+  golden: 'bg-amber-400/90 text-slate-950',
+  giant: 'bg-sky-400/90 text-slate-950',
+  berserk: 'bg-rose-500/90 text-white',
+  chaos: 'bg-fuchsia-500/90 text-white',
+};
+
+function computeDirFromKeys(pressed: ReadonlySet<string>): MoveDirIntent {
+  const left = pressed.has('KeyA') || pressed.has('ArrowLeft');
+  const right = pressed.has('KeyD') || pressed.has('ArrowRight');
+  const up = pressed.has('KeyW') || pressed.has('ArrowUp');
+  const down = pressed.has('KeyS') || pressed.has('ArrowDown');
+
+  const dx: -1 | 0 | 1 = left && !right ? -1 : right && !left ? 1 : 0;
+  const dz: -1 | 0 | 1 = up && !down ? -1 : down && !up ? 1 : 0;
+  return { dx, dz };
+}
+
+export function GameWorldScreen({
+  socket,
+  selfState,
+  initialSnapshot,
+  onChangeCharacter,
+  onLogout,
+}: GameWorldScreenProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const playerNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const monsterNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const dropNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const npcNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const portalNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+
+  const pressedKeysRef = useRef<Set<string>>(new Set());
+  const lastSentDirRef = useRef<MoveDirIntent>({ dx: 0, dz: 0 });
+  const playerMetaKeyRef = useRef<string>('');
+  const monsterMetaKeyRef = useRef<string>('');
+  const dropMetaKeyRef = useRef<string>('');
+  const npcMetaKeyRef = useRef<string>('');
+  const portalMetaKeyRef = useRef<string>('');
+  const lastMapIdRef = useRef<MapId>(selfState.mapId);
+  const initialSnapshotRef = useRef<WorldSnapshot | null>(initialSnapshot);
+  const selectedMonsterIdRef = useRef<string | null>(null);
+  const damageSeqRef = useRef<number>(0);
+  const serverClockOffsetRef = useRef<number>(0);
+  const seenTelegraphIdsRef = useRef<Set<string>>(new Set());
+
+  const [dayNight, setDayNight] = useState<DayNightMode>('day');
+  const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
+  const [statusModalOpen, setStatusModalOpen] = useState<boolean>(
+    () => selfState.pendingAffix !== null,
+  );
+  const [inventoryOpen, setInventoryOpen] = useState<boolean>(false);
+  const [shopOpen, setShopOpen] = useState<boolean>(false);
+  const [skillTreeOpen, setSkillTreeOpen] = useState<boolean>(false);
+  const [partyState, setPartyState] = useState<PartyState | null>(null);
+  const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInviteEvent | null>(null);
+  const [partyPickerOpen, setPartyPickerOpen] = useState<boolean>(false);
+
+  const [playersMeta, setPlayersMeta] = useState<OverlayPlayerMeta[]>([]);
+  const [monstersMeta, setMonstersMeta] = useState<OverlayMonsterMeta[]>([]);
+  const [dropsMeta, setDropsMeta] = useState<OverlayDropMeta[]>([]);
+  const [npcsMeta, setNpcsMeta] = useState<OverlayNpcMeta[]>([]);
+  const [portalsMeta, setPortalsMeta] = useState<OverlayPortalMeta[]>([]);
+  const [selectedMonsterId, setSelectedMonsterId] = useState<string | null>(null);
+  const [onlineInMap, setOnlineInMap] = useState<number>(initialSnapshot?.players.length ?? 1);
+  const [fieldState, setFieldState] = useState<FieldState | null>(initialSnapshot?.field ?? null);
+  const [shiftAnnouncement, setShiftAnnouncement] = useState<FieldEventId | null>(null);
+  const [worldAnnouncement, setWorldAnnouncement] = useState<WorldAnnouncement | null>(null);
+  const [levelUpBanner, setLevelUpBanner] = useState<LevelUpBannerState | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  const [localCast, setLocalCast] = useState<LocalCastBar | null>(null);
+  const [floatingDamages, setFloatingDamages] = useState<FloatingDamage[]>([]);
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [activeBubbles, setActiveBubbles] = useState<Record<string, ActiveBubble>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
+
+  selectedMonsterIdRef.current = selectedMonsterId;
+
+  const emitMoveDir = useCallback(
+    (dir: MoveDirIntent): void => {
+      if (lastSentDirRef.current.dx === dir.dx && lastSentDirRef.current.dz === dir.dz) return;
+      lastSentDirRef.current = dir;
+      if (dir.dx !== 0 || dir.dz !== 0) {
+        setSelectedMonsterId(null);
+        engineRef.current?.setSelectedMonster(null);
+      }
+      socket.emit('move:dir', dir);
+    },
+    [socket],
+  );
+
+  const stopKeyboardMovement = useCallback((): void => {
+    pressedKeysRef.current.clear();
+    emitMoveDir({ dx: 0, dz: 0 });
+  }, [emitMoveDir]);
+
+  const toggleMute = useCallback((): void => {
+    soundEngine.unlock();
+    setMuted(soundEngine.toggleMute());
+  }, []);
+
+  const triggerHotbarSlot = useCallback(
+    (slot: HotbarSlot): void => {
+      if (!slot || selfState.hp <= 0) return;
+      soundEngine.unlock();
+      if (slot.kind === 'skill') {
+        soundEngine.play('skill');
+        socket.emit('skill:use', {
+          skillId: slot.skillId,
+          targetId: selectedMonsterIdRef.current,
+        });
+      } else {
+        socket.emit('item:use', { itemId: slot.itemId });
+      }
+    },
+    [socket, selfState.hp],
+  );
+
+  // Mount pure Three.js GameEngine
+  useEffect(() => {
+    const container = viewportRef.current;
+    if (!container) return;
+
+    let engine: GameEngine;
+    try {
+      engine = new GameEngine(container, selfState.characterId, {
+        onMoveTo: (target: Vec2) => {
+          pressedKeysRef.current.clear();
+          lastSentDirRef.current = { dx: 0, dz: 0 };
+          setSelectedMonsterId(null);
+          socket.emit('move:to', target);
+        },
+        onAttackTarget: (monsterId: string) => {
+          pressedKeysRef.current.clear();
+          lastSentDirRef.current = { dx: 0, dz: 0 };
+          setSelectedMonsterId(monsterId);
+          socket.emit('attack:target', { monsterId });
+        },
+        onPickupDrop: (dropId: string) => {
+          pressedKeysRef.current.clear();
+          lastSentDirRef.current = { dx: 0, dz: 0 };
+          socket.emit('drop:pickup', { dropId });
+        },
+        onInteractNpc: (npcId: NpcId) => {
+          pressedKeysRef.current.clear();
+          lastSentDirRef.current = { dx: 0, dz: 0 };
+          if (engine.getNearbyNpcId() === npcId) {
+            soundEngine.play('pickup');
+            setStatusModalOpen(false);
+            setInventoryOpen(false);
+            setShopOpen(true);
+          } else {
+            const npc = NPCS[npcId];
+            socket.emit('move:to', { x: npc.x + 1.6, z: npc.z + 1.6 });
+            setNotice(`กำลังเดินไปหา ${npc.nameTh} — กด F หรือคลิกอีกครั้งเมื่อเข้าใกล้`);
+          }
+        },
+        onUsePortal: (portalId: WarpPortalId) => {
+          soundEngine.unlock();
+          const nearPortal = engineRef.current?.getNearbyPortalId();
+          if (nearPortal === portalId) {
+            void requestWithAck<{ mapId: MapId }>((ack) =>
+              socket.emit('warp:use', { portalId }, ack),
+            ).then((res) => {
+              if (!res.ok) setNotice(res.error);
+            });
+          } else {
+            const portal = WARP_PORTALS[portalId];
+            socket.emit('move:to', { x: portal.x, z: portal.z });
+            setNotice(`กำลังเดินเข้าประตูวาร์ปไปยัง ${portal.label} (${portal.labelTh})...`);
+          }
+        },
+        onProjectEntities: (
+          projectedPlayers: readonly ProjectedPlayer[],
+          projectedMonsters: readonly ProjectedMonster[],
+          projectedDrops: readonly ProjectedDrop[],
+          projectedNpcs: readonly ProjectedNpc[],
+          projectedPortals: readonly ProjectedPortal[],
+        ) => {
+          const pSig = projectedPlayers
+            .map(
+              (p) =>
+                `${p.id}:${p.name}:${p.job}:${p.baseLevel}:${p.hp}/${p.maxHp}:${p.sp}/${p.maxSp}:${p.castingSkill ?? ''}:${p.partyId ?? ''}:${p.isGm ? '1' : '0'}`,
+            )
+            .join('|');
+          if (pSig !== playerMetaKeyRef.current) {
+            playerMetaKeyRef.current = pSig;
+            setPlayersMeta(
+              projectedPlayers.map((p) => ({
+                id: p.id,
+                name: p.name,
+                job: p.job,
+                baseLevel: p.baseLevel,
+                hp: p.hp,
+                maxHp: p.maxHp,
+                sp: p.sp,
+                maxSp: p.maxSp,
+                castingSkill: p.castingSkill,
+                partyId: p.partyId,
+                isGm: p.isGm,
+              })),
+            );
+          }
+
+          const mSig = projectedMonsters
+            .map((m) => `${m.id}:${m.mutation}:${m.resist}:${m.hp}/${m.maxHp}`)
+            .join('|');
+          if (mSig !== monsterMetaKeyRef.current) {
+            monsterMetaKeyRef.current = mSig;
+            setMonstersMeta(
+              projectedMonsters.map((m) => ({
+                id: m.id,
+                monsterId: m.monsterId,
+                mutation: m.mutation,
+                resist: m.resist,
+                hp: m.hp,
+                maxHp: m.maxHp,
+              })),
+            );
+          }
+
+          const dSig = projectedDrops.map((d) => `${d.id}:${d.amount}`).join('|');
+          if (dSig !== dropMetaKeyRef.current) {
+            dropMetaKeyRef.current = dSig;
+            setDropsMeta(
+              projectedDrops.map((d) => ({
+                id: d.id,
+                kind: d.kind,
+                itemId: d.itemId,
+                amount: d.amount,
+              })),
+            );
+          }
+
+          const nSig = projectedNpcs.map((n) => n.id).join('|');
+          if (nSig !== npcMetaKeyRef.current) {
+            npcMetaKeyRef.current = nSig;
+            setNpcsMeta(
+              projectedNpcs.map((n) => ({
+                id: n.id,
+                name: n.name,
+                nameTh: n.nameTh,
+              })),
+            );
+          }
+
+          const ptSig = projectedPortals.map((pt) => pt.id).join('|');
+          if (ptSig !== portalMetaKeyRef.current) {
+            portalMetaKeyRef.current = ptSig;
+            setPortalsMeta(
+              projectedPortals.map((pt) => ({
+                id: pt.id,
+                label: pt.label,
+                labelTh: pt.labelTh,
+                color: pt.color,
+              })),
+            );
+          }
+
+          // Direct 60 FPS DOM transforms (never frame-by-frame React state).
+          for (const p of projectedPlayers) {
+            const node = playerNodesRef.current.get(p.id);
+            if (!node) continue;
+            node.style.display = p.visible ? 'flex' : 'none';
+            if (p.visible) {
+              node.style.transform = `translate3d(${p.screenX.toFixed(1)}px, ${p.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+          for (const m of projectedMonsters) {
+            const node = monsterNodesRef.current.get(m.id);
+            if (!node) continue;
+            node.style.display = m.visible ? 'flex' : 'none';
+            if (m.visible) {
+              node.style.transform = `translate3d(${m.screenX.toFixed(1)}px, ${m.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+          for (const d of projectedDrops) {
+            const node = dropNodesRef.current.get(d.id);
+            if (!node) continue;
+            node.style.display = d.visible ? 'flex' : 'none';
+            if (d.visible) {
+              node.style.transform = `translate3d(${d.screenX.toFixed(1)}px, ${d.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+          for (const n of projectedNpcs) {
+            const node = npcNodesRef.current.get(n.id);
+            if (!node) continue;
+            node.style.display = n.visible ? 'flex' : 'none';
+            if (n.visible) {
+              node.style.transform = `translate3d(${n.screenX.toFixed(1)}px, ${n.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+          for (const pt of projectedPortals) {
+            const node = portalNodesRef.current.get(pt.id);
+            if (!node) continue;
+            node.style.display = pt.visible ? 'flex' : 'none';
+            if (pt.visible) {
+              node.style.transform = `translate3d(${pt.screenX.toFixed(1)}px, ${pt.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+        },
+      }, selfState.mapId);
+    } catch (err: unknown) {
+      setWebglError(err instanceof Error ? err.message : 'ไม่สามารถเริ่มต้น WebGL ได้');
+      return;
+    }
+
+    engineRef.current = engine;
+    if (initialSnapshotRef.current) {
+      engine.pushSnapshot(initialSnapshotRef.current);
+      setFieldState(initialSnapshotRef.current.field);
+    }
+
+    return () => {
+      engine.dispose();
+      if (engineRef.current === engine) engineRef.current = null;
+    };
+  }, [selfState.characterId, socket]);
+
+  useEffect(() => {
+    engineRef.current?.setDayNightMode(dayNight);
+  }, [dayNight]);
+
+  // Socket subscriptions
+  useEffect(() => {
+    const handleSnapshot = (snapshot: WorldSnapshot): void => {
+      serverClockOffsetRef.current = snapshot.serverTime - Date.now();
+      if (snapshot.mapId !== lastMapIdRef.current) {
+        lastMapIdRef.current = snapshot.mapId;
+        soundEngine.play('warp');
+        setSelectedMonsterId(null);
+        setShopOpen(false);
+        setNotice(`🌀 วาร์ปเข้าสู่แผนที่ ${snapshot.mapId === 'cyber_shrine_02' ? 'Cyber Sakura Shrine (ศาลเจ้าซากุระไซเบอร์)' : 'Rift Nexus'} แล้ว!`);
+      }
+      engineRef.current?.pushSnapshot(snapshot);
+      setOnlineInMap(snapshot.players.length);
+
+      // Trigger warning SFX once for each newly spawned Boss AoE telegraph
+      const currentTelegraphs = snapshot.telegraphs ?? [];
+      const activeIds = new Set<string>();
+      for (const t of currentTelegraphs) {
+        activeIds.add(t.id);
+        if (!seenTelegraphIdsRef.current.has(t.id)) {
+          seenTelegraphIdsRef.current.add(t.id);
+          soundEngine.play('bossWarn');
+          setNotice(`⚠️ บอสกำลังร่าย ${t.skillName} (${t.skillNameTh}) — รีบวิ่งออกจากวงแดง!`);
+        }
+      }
+      for (const prevId of seenTelegraphIdsRef.current) {
+        if (!activeIds.has(prevId)) seenTelegraphIdsRef.current.delete(prevId);
+      }
+
+      setFieldState((prev) =>
+        prev &&
+        prev.current === snapshot.field.current &&
+        prev.nextShiftAt === snapshot.field.nextShiftAt
+          ? prev
+          : snapshot.field,
+      );
+    };
+
+    const handleDamage = (event: DamageEvent): void => {
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      const involvesSelf =
+        event.sourceId === selfState.characterId || event.targetId === selfState.characterId;
+      if (involvesSelf) {
+        if (event.miss) soundEngine.play('miss');
+        else if (event.heal) soundEngine.play('heal');
+        else if (event.crit) soundEngine.play('crit');
+        else soundEngine.play('hit');
+      }
+
+      if (!event.miss) {
+        engine.triggerHitFlash(
+          event.targetId,
+          event.heal ? 'heal' : event.crit ? 'crit' : 'damage',
+        );
+      }
+
+      const pt = engine.projectWorldPoint(event.x, 1.55, event.z);
+      if (!pt.visible) return;
+
+      damageSeqRef.current += 1;
+      const id = damageSeqRef.current;
+      const jitterX = ((id % 5) - 2) * 8;
+
+      let text: string;
+      let style: FloatingDamage['style'];
+      if (event.miss) {
+        text = 'MISS';
+        style = 'miss';
+      } else if (event.heal) {
+        text = `+${event.amount}`;
+        style = 'heal';
+      } else if (event.targetKind === 'player') {
+        text = `-${event.amount}`;
+        style = 'incoming';
+      } else if (event.crit) {
+        text = `${event.amount}!`;
+        style = 'crit';
+      } else {
+        text = `${event.amount}`;
+        style = 'normal';
+      }
+
+      setFloatingDamages((prev) => [
+        ...prev.slice(-24),
+        { id, text, screenX: pt.screenX + jitterX, screenY: pt.screenY, style },
+      ]);
+
+      window.setTimeout(() => {
+        setFloatingDamages((prev) => prev.filter((item) => item.id !== id));
+      }, DAMAGE_LIFETIME_MS);
+    };
+
+    const handleCastStart = (event: CastEvent): void => {
+      if (event.casterId === selfState.characterId) {
+        soundEngine.play('castStart');
+        setLocalCast({
+          skillId: event.skillId,
+          startedAt: Date.now(),
+          durationMs: event.durationMs,
+        });
+      }
+    };
+
+    const handleCastCancel = (payload: { casterId: string }): void => {
+      if (payload.casterId === selfState.characterId) setLocalCast(null);
+    };
+
+    const handleLevelUp = (event: LevelUpEvent): void => {
+      engineRef.current?.triggerLevelUpPillar(event.x, event.z, event.kind);
+      if (event.characterId === selfState.characterId) {
+        soundEngine.play('levelUp');
+        setLevelUpBanner({ kind: event.kind, level: event.level });
+      }
+    };
+
+    const handleFieldShift = (nextField: FieldState): void => {
+      soundEngine.play('fieldShift');
+      setFieldState(nextField);
+      engineRef.current?.setFieldEvent(nextField.current);
+      setShiftAnnouncement(nextField.current);
+    };
+
+    const handleAnnounce = (announcement: WorldAnnouncement): void => {
+      if (announcement.kind === 'legendary_affix') {
+        soundEngine.play('legendary');
+      } else if (announcement.kind === 'boss_defeat') {
+        soundEngine.play('levelUp');
+      } else {
+        soundEngine.play('fieldShift');
+      }
+      setWorldAnnouncement(announcement);
+      setChatHistory((prev) => [
+        ...prev.slice(-(MAX_CHAT_HISTORY - 1)),
+        {
+          id: `sys_${announcement.id}`,
+          senderId: 'system',
+          senderName: announcement.kind === 'legendary_affix' ? '🌟 LEGENDARY' : '📢 SYSTEM',
+          text: announcement.message,
+          sentAt: announcement.sentAt,
+        },
+      ]);
+    };
+
+    const handleBossAoeDetonate = (event: BossAoeDetonateEvent): void => {
+      engineRef.current?.triggerBossAoeExplosion(event.x, event.z, event.radius);
+      soundEngine.play('bossSlam');
+    };
+
+    const handlePartyUpdate = (nextParty: PartyState | null): void => {
+      setPartyState(nextParty);
+    };
+
+    const handlePartyInvite = (invite: PartyInviteEvent): void => {
+      soundEngine.play('pickup');
+      setPendingPartyInvite(invite);
+    };
+
+    const handleChat = (message: ChatMessage): void => {
+      setChatHistory((prev) => [...prev.slice(-(MAX_CHAT_HISTORY - 1)), message]);
+      setActiveBubbles((prev) => ({
+        ...prev,
+        [message.senderId]: {
+          id: message.id,
+          text: message.text,
+          expiresAt: Date.now() + CHAT_BUBBLE_DURATION_MS,
+        },
+      }));
+    };
+
+    const handleNotice = (payload: { message: string }): void => {
+      if (payload.message.startsWith('ได้รับ +') || payload.message.startsWith('เก็บไอเทม:')) {
+        soundEngine.play('pickup');
+      }
+      setNotice(payload.message);
+    };
+
+    socket.on('world:snapshot', handleSnapshot);
+    socket.on('combat:damage', handleDamage);
+    socket.on('cast:start', handleCastStart);
+    socket.on('cast:cancel', handleCastCancel);
+    socket.on('level:up', handleLevelUp);
+    socket.on('field:shift', handleFieldShift);
+    socket.on('world:announce', handleAnnounce);
+    socket.on('boss:aoe_detonate', handleBossAoeDetonate);
+    socket.on('party:update', handlePartyUpdate);
+    socket.on('party:invite', handlePartyInvite);
+    socket.on('chat:message', handleChat);
+    socket.on('error:notice', handleNotice);
+
+    return () => {
+      socket.off('world:snapshot', handleSnapshot);
+      socket.off('combat:damage', handleDamage);
+      socket.off('cast:start', handleCastStart);
+      socket.off('cast:cancel', handleCastCancel);
+      socket.off('level:up', handleLevelUp);
+      socket.off('field:shift', handleFieldShift);
+      socket.off('world:announce', handleAnnounce);
+      socket.off('boss:aoe_detonate', handleBossAoeDetonate);
+      socket.off('party:update', handlePartyUpdate);
+      socket.off('party:invite', handlePartyInvite);
+      socket.off('chat:message', handleChat);
+      socket.off('error:notice', handleNotice);
+    };
+  }, [socket, selfState.characterId]);
+
+  // 10Hz UI ticker
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNowTick(now);
+      setLocalCast((prev) => (prev && now < prev.startedAt + prev.durationMs ? prev : null));
+      setPendingPartyInvite((prev) =>
+        prev && now + serverClockOffsetRef.current < prev.expiresAt ? prev : null,
+      );
+      setActiveBubbles((prev) => {
+        let changed = false;
+        const next: Record<string, ActiveBubble> = {};
+        for (const [senderId, bubble] of Object.entries(prev)) {
+          if (bubble.expiresAt > now) next[senderId] = bubble;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!shiftAnnouncement) return;
+    const t = window.setTimeout(() => setShiftAnnouncement(null), 4_500);
+    return () => window.clearTimeout(t);
+  }, [shiftAnnouncement]);
+
+  useEffect(() => {
+    if (!worldAnnouncement) return;
+    const duration = worldAnnouncement.kind === 'legendary_affix' ? 6_500 : 5_000;
+    const t = window.setTimeout(() => setWorldAnnouncement(null), duration);
+    return () => window.clearTimeout(t);
+  }, [worldAnnouncement]);
+
+  useEffect(() => {
+    if (!levelUpBanner) return;
+    const t = window.setTimeout(() => setLevelUpBanner(null), 3_200);
+    return () => window.clearTimeout(t);
+  }, [levelUpBanner]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 3_000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const isMovementKey = (code: string): boolean =>
+      code === 'KeyW' ||
+      code === 'KeyA' ||
+      code === 'KeyS' ||
+      code === 'KeyD' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight';
+
+    const isTyping = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+    };
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      soundEngine.unlock();
+      if (isTyping(event.target)) {
+        if (event.key === 'Escape') chatInputRef.current?.blur();
+        return;
+      }
+
+      if (event.code === 'KeyM') {
+        event.preventDefault();
+        toggleMute();
+        return;
+      }
+
+      if (event.code === 'KeyC') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        setInventoryOpen(false);
+        setShopOpen(false);
+        setSkillTreeOpen(false);
+        setStatusModalOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.code === 'KeyK') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        setStatusModalOpen(false);
+        setInventoryOpen(false);
+        setShopOpen(false);
+        setSkillTreeOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.code === 'KeyI') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        setStatusModalOpen(false);
+        setShopOpen(false);
+        setSkillTreeOpen(false);
+        setInventoryOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.code === 'KeyP') {
+        event.preventDefault();
+        setPartyPickerOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.code === 'KeyF') {
+        event.preventDefault();
+        if (shopOpen) {
+          setShopOpen(false);
+          return;
+        }
+        const nearNpc = engineRef.current?.getNearbyNpcId();
+        if (nearNpc) {
+          stopKeyboardMovement();
+          soundEngine.play('pickup');
+          setStatusModalOpen(false);
+          setInventoryOpen(false);
+          setSkillTreeOpen(false);
+          setShopOpen(true);
+          return;
+        }
+        const nearPortal = engineRef.current?.getNearbyPortalId();
+        if (nearPortal) {
+          stopKeyboardMovement();
+          void requestWithAck<{ mapId: MapId }>((ack) =>
+            socket.emit('warp:use', { portalId: nearPortal }, ack),
+          ).then((res) => {
+            if (!res.ok) setNotice(res.error);
+          });
+          return;
+        }
+        setNotice('กรุณาเดินเข้าใกล้พ่อค้าข้ามมิติ หรือประตูวาร์ปก่อนกด F');
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen) {
+          setStatusModalOpen(false);
+          setInventoryOpen(false);
+          setShopOpen(false);
+          setSkillTreeOpen(false);
+          return;
+        }
+        setSelectedMonsterId(null);
+        engineRef.current?.setSelectedMonster(null);
+        socket.emit('attack:stop');
+        return;
+      }
+
+      if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen) return;
+
+      if (event.code === 'KeyE') {
+        event.preventDefault();
+        const nearestDrop = engineRef.current?.getNearestDropId();
+        if (nearestDrop) socket.emit('drop:pickup', { dropId: nearestDrop });
+        return;
+      }
+
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        chatInputRef.current?.focus();
+        return;
+      }
+
+      if (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4') {
+        const slot = selfState.hotbar[Number.parseInt(event.key, 10) - 1] ?? null;
+        if (slot) {
+          event.preventDefault();
+          triggerHotbarSlot(slot);
+        }
+        return;
+      }
+
+      if (isMovementKey(event.code)) {
+        event.preventDefault();
+        if (!pressedKeysRef.current.has(event.code)) {
+          pressedKeysRef.current.add(event.code);
+          emitMoveDir(computeDirFromKeys(pressedKeysRef.current));
+        }
+      }
+    };
+
+    const handleKeyUp = (event: KeyboardEvent): void => {
+      if (isMovementKey(event.code) && pressedKeysRef.current.has(event.code)) {
+        pressedKeysRef.current.delete(event.code);
+        emitMoveDir(computeDirFromKeys(pressedKeysRef.current));
+      }
+    };
+
+    const handleUnlock = (): void => soundEngine.unlock();
+
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', stopKeyboardMovement);
+
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', stopKeyboardMovement);
+      stopKeyboardMovement();
+    };
+  }, [
+    emitMoveDir,
+    stopKeyboardMovement,
+    socket,
+    selfState.hotbar,
+    triggerHotbarSlot,
+    statusModalOpen,
+    inventoryOpen,
+    shopOpen,
+    skillTreeOpen,
+    toggleMute,
+  ]);
+
+  const approxServerNow = nowTick + serverClockOffsetRef.current;
+  const selectedMonster = selectedMonsterId
+    ? monstersMeta.find((m) => m.id === selectedMonsterId) ?? null
+    : null;
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-[#070611] select-none">
+      {/* Three.js HD-2D Viewport */}
+      <div ref={viewportRef} className="absolute inset-0 h-full w-full cursor-crosshair" />
+
+      {webglError && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-6">
+          <div className="max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center">
+            <h2 className="text-lg font-black text-rose-300">ไม่สามารถเปิดฉาก 3D WebGL ได้</h2>
+            <p className="mt-2 text-sm text-slate-300">{webglError}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Floating 3D-Projected Overlays */}
+      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        {playersMeta.map((player) => {
+          const bubble = activeBubbles[player.id];
+          const isSelf = player.id === selfState.characterId;
+          const isTeammate =
+            !isSelf && partyState !== null && player.partyId === partyState.id;
+          const pHpPct = Math.min(100, Math.round((player.hp / Math.max(1, player.maxHp)) * 100));
+          return (
+            <div
+              key={player.id}
+              ref={(el) => {
+                if (el) playerNodesRef.current.set(player.id, el);
+                else playerNodesRef.current.delete(player.id);
+              }}
+              style={{ display: 'none' }}
+              className="absolute top-0 left-0 flex-col items-center gap-1 will-change-transform"
+            >
+              {bubble && (
+                <div className="relative max-w-[220px] rounded-xl border border-white/25 bg-slate-950/90 px-3 py-1.5 text-center text-xs font-medium text-white shadow-[0_4px_18px_rgba(0,0,0,0.65)] break-words">
+                  {bubble.text}
+                  <span className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b border-white/25 bg-slate-950/90" />
+                </div>
+              )}
+              {player.castingSkill && (
+                <div className="rounded-md border border-fuchsia-400/70 bg-fuchsia-950/90 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 animate-pulse whitespace-nowrap">
+                  ร่าย {SKILLS[player.castingSkill].name}...
+                </div>
+              )}
+              <div
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-bold whitespace-nowrap shadow ${
+                  isSelf
+                    ? 'border-amber-300/60 bg-slate-950/85 text-amber-200'
+                    : isTeammate
+                      ? 'border-emerald-400/75 bg-emerald-950/85 text-emerald-200'
+                      : 'border-cyan-400/40 bg-slate-950/80 text-cyan-100'
+                }`}
+              >
+                {player.isGm && (
+                  <span className="rounded bg-amber-400 px-1 py-0.2 text-[9px] font-black text-slate-950 mr-1">
+                    GM
+                  </span>
+                )}
+                {isTeammate && <span className="text-[9px] text-emerald-300 mr-1">[Party]</span>}
+                <span className="text-[10px] text-slate-400 mr-1">LV.{player.baseLevel}</span>
+                {player.name}
+              </div>
+              <div className="h-1 w-14 rounded-full bg-slate-900/90 overflow-hidden border border-black/50">
+                <div className="h-full bg-emerald-400" style={{ width: `${pHpPct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+
+        {monstersMeta.map((monster) => {
+          const def = MONSTERS[monster.monsterId];
+          const mHpPct = Math.min(100, Math.round((monster.hp / Math.max(1, monster.maxHp)) * 100));
+          const isBoss = def.tier === 'miniboss';
+          const isTargeted = monster.id === selectedMonsterId;
+          return (
+            <div
+              key={monster.id}
+              ref={(el) => {
+                if (el) monsterNodesRef.current.set(monster.id, el);
+                else monsterNodesRef.current.delete(monster.id);
+              }}
+              style={{ display: 'none' }}
+              className="absolute top-0 left-0 flex-col items-center gap-0.5 will-change-transform"
+            >
+              <div className="flex items-center gap-1 whitespace-nowrap">
+                {monster.mutation !== 'none' && (
+                  <span
+                    className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider shadow ${
+                      MUTATION_BADGE_CLASS[monster.mutation]
+                    }`}
+                  >
+                    {MUTATIONS[monster.mutation].name}
+                  </span>
+                )}
+                {monster.resist !== 'none' && (
+                  <span className="rounded bg-purple-950/90 border border-fuchsia-400/60 px-1 py-0.2 text-[9px] font-bold text-fuchsia-200">
+                    {monster.resist === 'physical' ? 'ต้านกายภาพ 50%' : 'ต้านเวท 50%'}
+                  </span>
+                )}
+              </div>
+              <div
+                className={`rounded px-1.5 py-0.2 text-[10px] font-bold whitespace-nowrap shadow ${
+                  isTargeted
+                    ? 'bg-rose-950/90 text-rose-200 border border-rose-400/70'
+                    : isBoss
+                      ? 'bg-amber-950/85 text-amber-200 border border-amber-400/50'
+                      : 'bg-slate-950/75 text-slate-200'
+                }`}
+              >
+                {isBoss ? '👑 ' : ''}
+                {def.name} <span className="text-slate-400">LV.{def.level}</span>
+              </div>
+              <div
+                className={`${isBoss ? 'w-24 h-2' : 'w-14 h-1.5'} rounded-full bg-slate-950/90 overflow-hidden border border-black/60`}
+              >
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    isBoss ? 'bg-amber-400' : 'bg-rose-500'
+                  }`}
+                  style={{ width: `${mHpPct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+
+        {dropsMeta.map((drop) => {
+          const isDice = drop.itemId === 'chaos_dice';
+          const isGold = drop.kind === 'gold';
+          const label = isGold
+            ? `+${drop.amount.toLocaleString()} G`
+            : drop.itemId
+              ? `${ITEMS[drop.itemId].name}${drop.amount > 1 ? ` ×${drop.amount}` : ''}`
+              : 'Item';
+          return (
+            <div
+              key={drop.id}
+              ref={(el) => {
+                if (el) dropNodesRef.current.set(drop.id, el);
+                else dropNodesRef.current.delete(drop.id);
+              }}
+              style={{ display: 'none' }}
+              className="absolute top-0 left-0 flex-col items-center will-change-transform"
+            >
+              <div
+                className={`rounded-md border px-2 py-0.5 text-[10px] font-black whitespace-nowrap shadow ${
+                  isDice
+                    ? 'border-fuchsia-400 bg-fuchsia-950/90 text-fuchsia-200'
+                    : isGold
+                      ? 'border-amber-400/80 bg-amber-950/90 text-amber-200'
+                      : 'border-cyan-400/60 bg-slate-950/85 text-cyan-100'
+                }`}
+              >
+                {isDice ? '🎲 ' : isGold ? '🪙 ' : '📦 '}
+                {label}
+              </div>
+            </div>
+          );
+        })}
+
+        {npcsMeta.map((npc) => (
+          <div
+            key={npc.id}
+            ref={(el) => {
+              if (el) npcNodesRef.current.set(npc.id, el);
+              else npcNodesRef.current.delete(npc.id);
+            }}
+            style={{ display: 'none' }}
+            className="absolute top-0 left-0 flex-col items-center gap-0.5 will-change-transform"
+          >
+            <div className="rounded-md border border-amber-300/80 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-black text-amber-200 whitespace-nowrap shadow-[0_0_14px_rgba(251,191,36,0.35)]">
+              🏪 {npc.nameTh} <span className="text-amber-400/90 font-mono">[คลิก / F]</span>
+            </div>
+          </div>
+        ))}
+
+        {portalsMeta.map((portal) => (
+          <div
+            key={portal.id}
+            ref={(el) => {
+              if (el) portalNodesRef.current.set(portal.id, el);
+              else portalNodesRef.current.delete(portal.id);
+            }}
+            style={{ display: 'none' }}
+            className="absolute top-0 left-0 flex-col items-center gap-0.5 will-change-transform"
+          >
+            <div
+              className="rounded-xl border bg-slate-950/90 px-3 py-1 text-[11px] font-black text-white whitespace-nowrap shadow-[0_0_18px_rgba(232,121,249,0.45)]"
+              style={{ borderColor: portal.color }}
+            >
+              🌀 วาร์ป → {portal.label} ({portal.labelTh}){' '}
+              <span className="text-cyan-300 font-mono">[เดินเข้า / F]</span>
+            </div>
+          </div>
+        ))}
+
+        {floatingDamages.map((dmg) => (
+          <div
+            key={dmg.id}
+            style={{ left: dmg.screenX, top: dmg.screenY }}
+            className={`animate-float-damage absolute font-black tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] ${
+              dmg.style === 'crit'
+                ? 'text-2xl text-amber-300'
+                : dmg.style === 'heal'
+                  ? 'text-lg text-emerald-300'
+                  : dmg.style === 'incoming'
+                    ? 'text-base text-rose-400'
+                    : dmg.style === 'miss'
+                      ? 'text-xs italic text-slate-300'
+                      : 'text-base text-white'
+            }`}
+          >
+            {dmg.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Modular React UI Overlays */}
+      <HudOverlay
+        selfState={selfState}
+        onlineInMap={onlineInMap}
+        monsterCount={monstersMeta.length}
+        dayNight={dayNight}
+        muted={muted}
+        fieldState={fieldState}
+        approxServerNow={approxServerNow}
+        shiftAnnouncement={shiftAnnouncement}
+        worldAnnouncement={worldAnnouncement}
+        levelUpBanner={levelUpBanner}
+        selectedMonster={selectedMonster}
+        notice={notice}
+        onToggleDayNight={() => setDayNight((prev) => (prev === 'day' ? 'night' : 'day'))}
+        onToggleMute={toggleMute}
+        onOpenStatus={() => {
+          stopKeyboardMovement();
+          setInventoryOpen(false);
+          setSkillTreeOpen(false);
+          setStatusModalOpen(true);
+        }}
+        onOpenSkillTree={() => {
+          stopKeyboardMovement();
+          setStatusModalOpen(false);
+          setInventoryOpen(false);
+          setShopOpen(false);
+          setSkillTreeOpen(true);
+        }}
+        onOpenInventory={() => {
+          stopKeyboardMovement();
+          setStatusModalOpen(false);
+          setSkillTreeOpen(false);
+          setInventoryOpen(true);
+        }}
+        onChangeCharacter={onChangeCharacter}
+        onLogout={onLogout}
+        onRespawn={() => socket.emit('player:respawn')}
+      />
+
+      <PartyPanel
+        socket={socket}
+        selfCharacterId={selfState.characterId}
+        party={partyState}
+        pendingInvite={pendingPartyInvite}
+        onlinePlayers={playersMeta}
+        approxServerNow={approxServerNow}
+        pickerOpen={partyPickerOpen}
+        onTogglePicker={() => setPartyPickerOpen((prev) => !prev)}
+        onClearInvite={() => setPendingPartyInvite(null)}
+        onNotify={(message) => setNotice(message)}
+      />
+
+      <ChatBox
+        history={chatHistory}
+        inputRef={chatInputRef}
+        onFocusInput={stopKeyboardMovement}
+        onSendMessage={(text) => socket.emit('chat:send', { text })}
+      />
+
+      <Hotbar
+        selfState={selfState}
+        localCast={localCast}
+        nowTick={nowTick}
+        approxServerNow={approxServerNow}
+        onTriggerSlot={triggerHotbarSlot}
+      />
+
+      {statusModalOpen && (
+        <StatusChaosModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setStatusModalOpen(false)}
+        />
+      )}
+
+      {inventoryOpen && (
+        <InventoryPanel
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setInventoryOpen(false)}
+        />
+      )}
+
+      {shopOpen && (
+        <NpcShopModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setShopOpen(false)}
+        />
+      )}
+
+      {skillTreeOpen && (
+        <SkillTreeModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setSkillTreeOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

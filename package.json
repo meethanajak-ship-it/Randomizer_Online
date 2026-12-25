@@ -1,0 +1,28 @@
+{
+  "name": "randomizer-online",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RANDOMIZER ONLINE - Chaos Multiverse HD-2D real-time multiplayer browser game",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-all.mjs",
+    "build:shared": "npm run build -w @game/shared",
+    "build": "npm run build:shared && npm run build -w @game/server && npm run build -w @game/client",
+    "check:forbidden": "node scripts/check-forbidden.mjs",
+    "typecheck": "npm run build:shared && npm run check:forbidden && npm run typecheck --workspaces --if-present",
+    "dev:server": "npm run dev -w @game/server",
+    "dev:client": "npm run dev -w @game/client"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,682 @@
+/**
+ * Socket.io server setup with Supabase JWT verification, Auto-Save before
+ * duplicate-login kick, Anti-Cheat rate limiting & sanity guards, character CRUD,
+ * 20Hz GameLoop intents, and disconnect auto-save.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Server as HttpServer } from 'node:http';
+import { Server } from 'socket.io';
+import {
+  DEFAULT_MAP_ID,
+  isItemId,
+  isSkillId,
+  isSkillTreeNodeId,
+  isStatKey,
+  isWarpPortalId,
+} from '@game/shared';
+import type {
+  Ack,
+  AffixChoice,
+  ClientToServerEvents,
+  InterServerEvents,
+  MapId,
+  MoveDirIntent,
+  ServerToClientEvents,
+  SocketData,
+  Vec2,
+} from '@game/shared';
+import type { AntiCheatGuard, IntentCategory } from './antiCheat.js';
+import {
+  createCharacter,
+  deleteCharacter,
+  listCharacters,
+  saveCharacterFull,
+  selectCharacter,
+} from './characterService.js';
+import type { ServerConfig } from './config.js';
+import { executeGmCommand, loadAccountAccess, persistAccountBan } from './gmService.js';
+import type { GameSocket, SessionManager } from './sessionManager.js';
+import { verifyAccessToken, type SupabaseAdmin } from './supabase.js';
+import type { WorldManager } from './worldManager.js';
+
+export type GameIoServer = Server<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  InterServerEvents,
+  SocketData
+>;
+
+export function mapRoomName(mapId: MapId): string {
+  return `map:${mapId}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function extractToken(auth: unknown): string | null {
+  if (!isRecord(auth)) return null;
+  const token = auth['token'];
+  return typeof token === 'string' && token.trim().length > 0 ? token : null;
+}
+
+function parseVec2(payload: unknown): Vec2 | null {
+  if (!isRecord(payload)) return null;
+  const x = payload['x'];
+  const z = payload['z'];
+  if (typeof x !== 'number' || typeof z !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  return { x, z };
+}
+
+function parseAxis(value: unknown): -1 | 0 | 1 | null {
+  if (value === -1 || value === 0 || value === 1) return value;
+  return null;
+}
+
+function parseMoveDir(payload: unknown): MoveDirIntent | null {
+  if (!isRecord(payload)) return null;
+  const dx = parseAxis(payload['dx']);
+  const dz = parseAxis(payload['dz']);
+  if (dx === null || dz === null) return null;
+  return { dx, dz };
+}
+
+function parseAffixChoice(value: unknown): AffixChoice | null {
+  if (value === 'keep' || value === 'replace') return value;
+  return null;
+}
+
+function safeAck<T>(ack: unknown, result: Parameters<Ack<T>>[0]): void {
+  if (typeof ack === 'function') {
+    (ack as Ack<T>)(result);
+  }
+}
+
+export function attachSocketServer(
+  httpServer: HttpServer,
+  config: ServerConfig,
+  admin: SupabaseAdmin,
+  sessions: SessionManager,
+  world: WorldManager,
+  antiCheat: AntiCheatGuard,
+): GameIoServer {
+  const io: GameIoServer = new Server(httpServer, {
+    maxHttpBufferSize: 16 * 1024,
+    cors: {
+      origin: config.clientOrigin,
+      credentials: true,
+    },
+  });
+
+  // Verify Supabase JWT & account ban / GM role before admitting any socket connection.
+  io.use((socket, next) => {
+    const token = extractToken(socket.handshake.auth);
+    if (!token) {
+      next(new Error('AUTH_MISSING_TOKEN'));
+      return;
+    }
+
+    verifyAccessToken(admin, token)
+      .then(async (verified) => {
+        if (!verified) {
+          next(new Error('AUTH_INVALID_TOKEN'));
+          return;
+        }
+        const access = await loadAccountAccess(admin, verified.userId, config.gmUserIds);
+        if (access.isBanned) {
+          next(new Error('AUTH_ACCOUNT_BANNED'));
+          return;
+        }
+        socket.data.userId = verified.userId;
+        socket.data.characterId = null;
+        socket.data.isGm = access.isGm;
+        next();
+      })
+      .catch((err: unknown) => {
+        console.error('[socket] JWT verification error:', err);
+        next(new Error('AUTH_VERIFICATION_FAILED'));
+      });
+  });
+
+  const leaveWorldAndSave = async (characterId: string | null): Promise<MapId | null> => {
+    if (!characterId) return null;
+    const removed = world.removePlayer(characterId);
+    if (removed.payload) {
+      await saveCharacterFull(admin, removed.payload);
+    }
+    if (removed.mapId && world.getMap(removed.mapId).playerCount() > 0) {
+      io.to(mapRoomName(removed.mapId)).emit('world:snapshot', world.buildSnapshot(removed.mapId));
+    }
+    return removed.mapId;
+  };
+
+  const guardIntent = (socket: GameSocket, category: IntentCategory): boolean => {
+    const decision = antiCheat.check(socket.id, category);
+    if (decision.allowed) return true;
+
+    if (decision.kick) {
+      console.warn(
+        `[anti-cheat] kicking user=${socket.data.userId} socket=${socket.id} category=${category} strikes=${decision.strikes}`,
+      );
+      socket.emit('session:kicked', { reason: 'banned' });
+      socket.disconnect(true);
+      return false;
+    }
+
+    if (decision.warn) {
+      socket.emit('error:notice', {
+        code: 'rate_limited',
+        message: 'ส่งคำสั่งถี่เกินไป ระบบป้องกันการสแปมกำลังทำงาน',
+      });
+    }
+    return false;
+  };
+
+  const flagTamper = (socket: GameSocket, detail: string): void => {
+    const decision = antiCheat.recordViolation(socket.id, 2);
+    console.warn(
+      `[anti-cheat] invalid payload user=${socket.data.userId} detail=${detail} strikes=${decision.strikes}`,
+    );
+    if (decision.kick) {
+      socket.emit('session:kicked', { reason: 'banned' });
+      socket.disconnect(true);
+    }
+  };
+
+  io.on('connection', (socket) => {
+    const userId = socket.data.userId;
+
+    // Auto-Save any existing character on the older session BEFORE kicking it.
+    void sessions
+      .register(userId, socket, async (previousSocket) => {
+        const prevCharId = previousSocket.data.characterId;
+        previousSocket.data.characterId = null;
+        if (prevCharId) {
+          console.info(`[auto-save] character=${prevCharId} reason=duplicate_login_kick`);
+          await leaveWorldAndSave(prevCharId);
+        }
+      })
+      .then((kickedPrevious) => {
+        console.info(
+          `[socket] connected user=${userId} socket=${socket.id}${socket.data.isGm ? ' [GM]' : ''}${kickedPrevious ? ' (auto-saved & kicked previous session)' : ''}`,
+        );
+      });
+
+    socket.on('character:list', (ack) => {
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      listCharacters(admin, userId)
+        .then((res) => safeAck(ack, res))
+        .catch((err: unknown) => {
+          console.error('[socket] character:list error:', err);
+          safeAck(ack, { ok: false, error: 'เกิดข้อผิดพลาดฝั่งเซิร์ฟเวอร์' });
+        });
+    });
+
+    socket.on('character:create', (payload, ack) => {
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      createCharacter(admin, userId, payload)
+        .then((res) => safeAck(ack, res))
+        .catch((err: unknown) => {
+          console.error('[socket] character:create error:', err);
+          safeAck(ack, { ok: false, error: 'เกิดข้อผิดพลาดขณะสร้างตัวละคร' });
+        });
+    });
+
+    socket.on('character:delete', (payload, ack) => {
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      deleteCharacter(admin, userId, payload)
+        .then((res) => {
+          if (res.ok && socket.data.characterId === res.data.characterId) {
+            const prevMapId = world.getPlayerMapId(socket.data.characterId);
+            world.removePlayer(socket.data.characterId);
+            if (prevMapId) void socket.leave(mapRoomName(prevMapId));
+            socket.data.characterId = null;
+          }
+          safeAck(ack, res);
+        })
+        .catch((err: unknown) => {
+          console.error('[socket] character:delete error:', err);
+          safeAck(ack, { ok: false, error: 'เกิดข้อผิดพลาดขณะลบตัวละคร' });
+        });
+    });
+
+    socket.on('character:select', (payload, ack) => {
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      selectCharacter(admin, userId, payload, socket.data.isGm)
+        .then(async (res) => {
+          if (!res.ok) {
+            safeAck(ack, res);
+            return;
+          }
+          if (socket.data.characterId && socket.data.characterId !== res.data.selfState.characterId) {
+            const oldMapId = await leaveWorldAndSave(socket.data.characterId);
+            if (oldMapId) void socket.leave(mapRoomName(oldMapId));
+          }
+
+          socket.data.characterId = res.data.selfState.characterId;
+          const added = world.addPlayer(
+            res.data.mapId,
+            userId,
+            socket.id,
+            res.data.selfState,
+            res.data.position,
+          );
+          const room = mapRoomName(added.mapId);
+          void socket.join(room);
+          socket.emit('self:update', added.selfState);
+          io.to(room).emit('world:snapshot', world.buildSnapshot(added.mapId));
+          safeAck(ack, { ok: true, data: added.selfState });
+        })
+        .catch((err: unknown) => {
+          console.error('[socket] character:select error:', err);
+          safeAck(ack, { ok: false, error: 'เกิดข้อผิดพลาดขณะเข้าสู่ตัวละคร' });
+        });
+    });
+
+    socket.on('character:deselect', () => {
+      const charId = socket.data.characterId;
+      socket.data.characterId = null;
+      void leaveWorldAndSave(charId).then((oldMapId) => {
+        if (oldMapId) void socket.leave(mapRoomName(oldMapId));
+      });
+    });
+
+    socket.on('move:to', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'move')) return;
+      const target = parseVec2(payload);
+      const currentMapId = world.getPlayerMapId(charId) ?? DEFAULT_MAP_ID;
+      if (!target || !antiCheat.isSaneCoordinate(target.x, target.z, currentMapId)) {
+        flagTamper(socket, 'move:to out-of-range coordinate');
+        return;
+      }
+      world.setMoveTo(charId, target);
+    });
+
+    socket.on('move:dir', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'move')) return;
+      const dir = parseMoveDir(payload);
+      if (!dir) {
+        flagTamper(socket, 'move:dir malformed');
+        return;
+      }
+      world.setMoveDir(charId, dir);
+    });
+
+    socket.on('attack:target', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'combat')) return;
+      if (!isRecord(payload) || typeof payload['monsterId'] !== 'string') return;
+      world.setAttackTarget(charId, payload['monsterId']);
+    });
+
+    socket.on('attack:stop', () => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'combat')) return;
+      world.stopAttack(charId);
+    });
+
+    socket.on('skill:use', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'combat')) return;
+      if (!isRecord(payload) || !isSkillId(payload['skillId'])) return;
+      const rawTarget = payload['targetId'];
+      const targetId = typeof rawTarget === 'string' ? rawTarget : null;
+      world.useSkill(charId, payload['skillId'], targetId);
+    });
+
+    socket.on('item:use', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'combat')) return;
+      if (!isRecord(payload) || !isItemId(payload['itemId'])) return;
+      world.useItem(charId, payload['itemId']);
+    });
+
+    socket.on('item:equip', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'economy')) return;
+      if (
+        !isRecord(payload) ||
+        !isItemId(payload['itemId']) ||
+        typeof payload['equip'] !== 'boolean'
+      ) {
+        return;
+      }
+      world.toggleEquip(charId, payload['itemId'], payload['equip']);
+    });
+
+    // Phase 6: NPC Shop & Equipment Upgrade (+1..+10)
+    socket.on('shop:buy', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ทำรายการถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !isItemId(payload['itemId']) ||
+        typeof payload['quantity'] !== 'number'
+      ) {
+        flagTamper(socket, 'shop:buy malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลซื้อไอเทมไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.buyItem(charId, payload['itemId'], payload['quantity']));
+    });
+
+    socket.on('shop:sell', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ทำรายการถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !isItemId(payload['itemId']) ||
+        typeof payload['quantity'] !== 'number'
+      ) {
+        flagTamper(socket, 'shop:sell malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลขายไอเทมไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.sellItem(charId, payload['itemId'], payload['quantity']));
+    });
+
+    socket.on('shop:sell_junk', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ทำรายการถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.sellAllJunk(charId));
+    });
+
+    socket.on('item:upgrade', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ตีบวกถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isItemId(payload['itemId'])) {
+        flagTamper(socket, 'item:upgrade malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลตีบวกไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.upgradeItem(charId, payload['itemId']));
+    });
+
+    socket.on('drop:pickup', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'combat')) return;
+      if (!isRecord(payload) || typeof payload['dropId'] !== 'string') return;
+      world.pickupDrop(charId, payload['dropId']);
+    });
+
+    socket.on('stat:allocate', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'economy')) return;
+      if (
+        !isRecord(payload) ||
+        !isStatKey(payload['stat']) ||
+        typeof payload['amount'] !== 'number'
+      ) {
+        flagTamper(socket, 'stat:allocate malformed');
+        return;
+      }
+      world.allocateStat(charId, payload['stat'], payload['amount']);
+    });
+
+    socket.on('dice:roll', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ทอยลูกเต๋าถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.rollChaosDice(charId));
+    });
+
+    socket.on('dice:resolve', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      const choice = isRecord(payload) ? parseAffixChoice(payload['choice']) : null;
+      if (!choice) {
+        flagTamper(socket, 'dice:resolve invalid choice');
+        safeAck(ack, { ok: false, error: 'ตัวเลือก Keep/Replace ไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.resolveChaosDice(charId, choice));
+    });
+
+    // Phase 7: Party System
+    socket.on('party:create', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.createParty(charId));
+    });
+
+    socket.on('party:invite', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำเชิญถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['targetCharacterId'] !== 'string') {
+        flagTamper(socket, 'party:invite malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลผู้เล่นที่เชิญไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.inviteToParty(charId, payload['targetCharacterId']));
+    });
+
+    socket.on('party:respond', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        typeof payload['inviteId'] !== 'string' ||
+        typeof payload['accept'] !== 'boolean'
+      ) {
+        flagTamper(socket, 'party:respond malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลคำเชิญปาร์ตี้ไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.respondPartyInvite(charId, payload['inviteId'], payload['accept']));
+    });
+
+    socket.on('party:leave', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      safeAck(ack, world.leaveParty(charId));
+    });
+
+    socket.on('party:kick', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['targetCharacterId'] !== 'string') {
+        flagTamper(socket, 'party:kick malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลสมาชิกไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.kickPartyMember(charId, payload['targetCharacterId']));
+    });
+
+    // Phase 8: Warp Portals & Skill Tree
+    socket.on('warp:use', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'วาร์ปถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isWarpPortalId(payload['portalId'])) {
+        flagTamper(socket, 'warp:use malformed');
+        safeAck(ack, { ok: false, error: 'รหัสประตูวาร์ปไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.warpPlayer(charId, payload['portalId']));
+    });
+
+    socket.on('skill:upgrade', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'อัปสกิลถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isSkillTreeNodeId(payload['nodeId'])) {
+        flagTamper(socket, 'skill:upgrade malformed');
+        safeAck(ack, { ok: false, error: 'รหัสโหนดสกิลไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.upgradeSkillNode(charId, payload['nodeId']));
+    });
+
+    socket.on('player:respawn', () => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'economy')) return;
+      world.respawnPlayer(charId);
+    });
+
+    socket.on('chat:send', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'chat')) return;
+      if (!isRecord(payload) || typeof payload['text'] !== 'string') return;
+
+      const trimmed = payload['text'].trim();
+      if (trimmed.startsWith('/')) {
+        const player = world.getPlayer(charId);
+        const mapId = world.getPlayerMapId(charId);
+        if (!player || !mapId) return;
+        void executeGmCommand(trimmed, player, mapId, {
+          world,
+          broadcastGlobalAnnounce: (message) => {
+            io.emit('world:announce', {
+              id: randomUUID(),
+              kind: 'system',
+              message,
+              sentAt: Date.now(),
+            });
+          },
+          kickPlayer: async (target, reason) => {
+            const targetSocket = io.sockets.sockets.get(target.socketId);
+            if (targetSocket) {
+              targetSocket.data.characterId = null;
+            }
+            await leaveWorldAndSave(target.characterId);
+            if (targetSocket) {
+              targetSocket.emit('session:kicked', { reason });
+              targetSocket.disconnect(true);
+            }
+          },
+          persistBan: (targetUserId, reason) => persistAccountBan(admin, targetUserId, reason),
+        }).then((cmdRes) => {
+          socket.emit('error:notice', {
+            code: cmdRes.ok ? 'invalid_intent' : 'invalid_intent',
+            message: cmdRes.feedback,
+          });
+        });
+        return;
+      }
+
+      const { mapId, result } = world.handleChat(charId, payload['text']);
+      if (!result.ok || !mapId) {
+        socket.emit('error:notice', {
+          code: result.ok ? 'invalid_intent' : result.code,
+          message: result.ok ? 'ยังไม่เข้าสู่แผนที่' : result.message,
+        });
+        return;
+      }
+      io.to(mapRoomName(mapId)).emit('chat:message', result.message);
+    });
+
+    socket.on('disconnect', (reason) => {
+      const charId = socket.data.characterId;
+      socket.data.characterId = null;
+      void leaveWorldAndSave(charId);
+      antiCheat.clear(socket.id);
+      sessions.unregister(userId, socket.id);
+      console.info(`[socket] disconnected user=${userId} socket=${socket.id} reason=${reason}`);
+    });
+  });
+
+  return io;
+}

@@ -1,0 +1,1085 @@
+/**
+ * EntityRenderer: owns all 3D visual entities for players, monsters, and
+ * ground drops, 100ms snapshot interpolation, Y-axis billboards with BOTH
+ * castShadow and receiveShadow (NEVER THREE.Sprite), mutation auras, target ring,
+ * hit flashes, and 3D -> 2D screen overlay projection.
+ */
+import * as THREE from 'three';
+import {
+  DEFAULT_MAP_ID,
+  INTERPOLATION_DELAY_MS,
+  ITEMS,
+  MUTATIONS,
+  NPCS,
+  NPC_IDS,
+  NPC_INTERACT_RANGE,
+  WARP_PORTALS,
+  WARP_PORTAL_IDS,
+  clamp,
+} from '@game/shared';
+import type {
+  EntityState,
+  Facing,
+  GroundDropKind,
+  GroundDropSnapshot,
+  ItemId,
+  JobId,
+  MapId,
+  MonsterId,
+  MonsterResist,
+  MonsterSnapshot,
+  MutationType,
+  NpcId,
+  PlayerSnapshot,
+  SkillId,
+  WarpPortalId,
+  WorldSnapshot,
+} from '@game/shared';
+import type { JobSpriteFrame, MonsterSpriteFrame, SpriteFactory } from './SpriteFactory';
+
+export interface ProjectedPlayer {
+  readonly id: string;
+  readonly name: string;
+  readonly job: JobId;
+  readonly baseLevel: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly sp: number;
+  readonly maxSp: number;
+  readonly state: EntityState;
+  readonly castingSkill: SkillId | null;
+  readonly castEndsAt: number | null;
+  readonly partyId: string | null;
+  readonly isGm: boolean;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
+export interface ProjectedMonster {
+  readonly id: string;
+  readonly monsterId: MonsterId;
+  readonly mutation: MutationType;
+  readonly resist: MonsterResist;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
+export interface ProjectedDrop {
+  readonly id: string;
+  readonly kind: GroundDropKind;
+  readonly itemId: ItemId | null;
+  readonly amount: number;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
+export interface ProjectedNpc {
+  readonly id: NpcId;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
+export interface ProjectedPortal {
+  readonly id: WarpPortalId;
+  readonly label: string;
+  readonly labelTh: string;
+  readonly color: string;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
+export interface ScreenPoint {
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
+interface TimedSnapshot {
+  readonly receivedAt: number;
+  readonly snapshot: WorldSnapshot;
+}
+
+interface PlayerVisual {
+  readonly id: string;
+  job: JobId;
+  name: string;
+  baseLevel: number;
+  hp: number;
+  maxHp: number;
+  sp: number;
+  maxSp: number;
+  state: EntityState;
+  castingSkill: SkillId | null;
+  castEndsAt: number | null;
+  partyId: string | null;
+  isGm: boolean;
+  weapon: ItemId | null;
+  armor: ItemId | null;
+  maxUpgrade: number;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  readonly upgradeRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  currentFrame: JobSpriteFrame;
+  walkPhase: number;
+  facing: Facing;
+  flashTimer: number;
+  readonly flashColor: THREE.Color;
+}
+
+interface NpcVisual {
+  readonly id: NpcId;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly x: number;
+  readonly z: number;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+}
+
+interface PortalPickVisual {
+  readonly id: WarpPortalId;
+  readonly label: string;
+  readonly labelTh: string;
+  readonly color: string;
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly hitbox: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
+}
+
+interface MonsterVisual {
+  readonly id: string;
+  readonly monsterId: MonsterId;
+  mutation: MutationType;
+  resist: MonsterResist;
+  hp: number;
+  maxHp: number;
+  scale: number;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null;
+  currentFrame: MonsterSpriteFrame;
+  animPhase: number;
+  facing: Facing;
+  flashTimer: number;
+  readonly flashColor: THREE.Color;
+  readonly baseEmissive: THREE.Color;
+  readonly baseEmissiveIntensity: number;
+}
+
+interface DropVisual {
+  readonly id: string;
+  readonly kind: GroundDropKind;
+  readonly itemId: ItemId | null;
+  readonly amount: number;
+  readonly x: number;
+  readonly z: number;
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  readonly phase: number;
+}
+
+const CHARACTER_SIZE = 1.65;
+const HEAD_OVERLAY_HEIGHT = 2.05;
+const MAX_SNAPSHOT_BUFFER = 24;
+const WHITE_COLOR = new THREE.Color('#ffffff');
+
+function dropAccentColor(kind: GroundDropKind, itemId: ItemId | null): string {
+  if (kind === 'gold') return '#ffd84a';
+  if (itemId === 'chaos_dice') return '#e879f9';
+  if (itemId !== null) {
+    const cat = ITEMS[itemId].category;
+    if (cat === 'equipment') return '#38f6ff';
+    if (cat === 'consumable') return '#fb7185';
+  }
+  return '#34d399';
+}
+
+export class EntityRenderer {
+  private readonly scene: THREE.Scene;
+  private readonly sprites: SpriteFactory;
+  private readonly localCharacterId: string;
+
+  private readonly sharedCharGeo = new THREE.PlaneGeometry(CHARACTER_SIZE, CHARACTER_SIZE);
+  private readonly sharedMonsterGeo = new THREE.PlaneGeometry(1.35, 1.35);
+  private readonly sharedAuraGeo = new THREE.RingGeometry(0.45, 0.65, 24);
+  private readonly sharedGoldGeo = new THREE.OctahedronGeometry(0.28, 0);
+  private readonly sharedItemGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+  private readonly sharedDropRingGeo = new THREE.RingGeometry(0.26, 0.42, 18);
+  private readonly sharedPortalHitGeo = new THREE.CylinderGeometry(1.9, 1.9, 3.8, 12);
+
+  private readonly targetMarker: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private readonly playerVisuals = new Map<string, PlayerVisual>();
+  private readonly monsterVisuals = new Map<string, MonsterVisual>();
+  private readonly dropVisuals = new Map<string, DropVisual>();
+  private readonly npcVisuals = new Map<NpcId, NpcVisual>();
+  private readonly portalVisuals = new Map<WarpPortalId, PortalPickVisual>();
+  private readonly snapshotBuffer: TimedSnapshot[] = [];
+
+  private currentMapId: MapId = DEFAULT_MAP_ID;
+  private selectedMonsterId: string | null = null;
+  private readonly projectionScratch = new THREE.Vector3();
+
+  constructor(
+    scene: THREE.Scene,
+    sprites: SpriteFactory,
+    localCharacterId: string,
+    initialMapId: MapId = DEFAULT_MAP_ID,
+  ) {
+    this.scene = scene;
+    this.sprites = sprites;
+    this.localCharacterId = localCharacterId;
+    this.currentMapId = initialMapId;
+
+    const targetGeo = new THREE.RingGeometry(0.55, 0.72, 24);
+    const targetMat = new THREE.MeshBasicMaterial({
+      color: '#ff3b5c',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.targetMarker = new THREE.Mesh(targetGeo, targetMat);
+    this.targetMarker.rotation.x = -Math.PI / 2;
+    this.targetMarker.position.y = 0.07;
+    this.targetMarker.visible = false;
+    this.scene.add(this.targetMarker);
+
+    this.populateStaticMapMarkers(initialMapId);
+  }
+
+  private clearStaticMapMarkers(): void {
+    for (const npc of this.npcVisuals.values()) {
+      this.scene.remove(npc.mesh, npc.ring);
+      npc.mesh.material.dispose();
+      npc.ring.material.dispose();
+    }
+    this.npcVisuals.clear();
+
+    for (const portal of this.portalVisuals.values()) {
+      this.scene.remove(portal.hitbox);
+      portal.hitbox.material.dispose();
+    }
+    this.portalVisuals.clear();
+  }
+
+  private populateStaticMapMarkers(mapId: MapId): void {
+    this.clearStaticMapMarkers();
+
+    for (const npcId of NPC_IDS) {
+      const npc = NPCS[npcId];
+      if (npc.mapId !== mapId) continue;
+      const tex = this.sprites.getNpcTexture(npcId);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveMap: tex,
+        emissiveIntensity: 0.28,
+        alphaTest: 0.5,
+        transparent: false,
+        side: THREE.DoubleSide,
+        roughness: 0.85,
+        metalness: 0.05,
+      });
+      const mesh = new THREE.Mesh(this.sharedCharGeo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.position.set(npc.x, CHARACTER_SIZE / 2, npc.z);
+      mesh.userData['npcId'] = npc.id;
+      this.scene.add(mesh);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#fbbf24',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(this.sharedAuraGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(npc.x, 0.06, npc.z);
+      ring.scale.set(1.25, 1.25, 1);
+      ring.userData['npcId'] = npc.id;
+      this.scene.add(ring);
+
+      this.npcVisuals.set(npc.id, {
+        id: npc.id,
+        name: npc.name,
+        nameTh: npc.nameTh,
+        x: npc.x,
+        z: npc.z,
+        mesh,
+        ring,
+      });
+    }
+
+    for (const portalId of WARP_PORTAL_IDS) {
+      const portal = WARP_PORTALS[portalId];
+      if (portal.fromMapId !== mapId) continue;
+      const hitMat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const hitbox = new THREE.Mesh(this.sharedPortalHitGeo, hitMat);
+      hitbox.position.set(portal.x, 1.9, portal.z);
+      hitbox.userData['portalId'] = portal.id;
+      this.scene.add(hitbox);
+
+      this.portalVisuals.set(portal.id, {
+        id: portal.id,
+        label: portal.label,
+        labelTh: portal.labelTh,
+        color: portal.color,
+        x: portal.x,
+        z: portal.z,
+        radius: portal.radius,
+        hitbox,
+      });
+    }
+  }
+
+  setMap(mapId: MapId): void {
+    if (mapId === this.currentMapId) return;
+    this.currentMapId = mapId;
+    this.snapshotBuffer.length = 0;
+    this.selectedMonsterId = null;
+    this.targetMarker.visible = false;
+    this.removeStaleVisuals(new Set(), new Set(), new Set());
+    this.populateStaticMapMarkers(mapId);
+  }
+
+  pushSnapshot(snapshot: WorldSnapshot): void {
+    this.snapshotBuffer.push({ receivedAt: performance.now(), snapshot });
+    if (this.snapshotBuffer.length > MAX_SNAPSHOT_BUFFER) {
+      this.snapshotBuffer.shift();
+    }
+  }
+
+  setSelectedMonster(monsterId: string | null): void {
+    this.selectedMonsterId = monsterId;
+    if (!monsterId) {
+      this.targetMarker.visible = false;
+    }
+  }
+
+  getDropPickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (const drop of this.dropVisuals.values()) {
+      targets.push(drop.mesh, drop.ring);
+    }
+    return targets;
+  }
+
+  getMonsterPickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (const monster of this.monsterVisuals.values()) {
+      targets.push(monster.mesh);
+    }
+    return targets;
+  }
+
+  getNpcPickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (const npc of this.npcVisuals.values()) {
+      targets.push(npc.mesh, npc.ring);
+    }
+    return targets;
+  }
+
+  getPortalPickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (const portal of this.portalVisuals.values()) {
+      targets.push(portal.hitbox);
+    }
+    return targets;
+  }
+
+  getNearbyPortalId(fallbackX: number, fallbackZ: number): WarpPortalId | null {
+    const localPlayer = this.playerVisuals.get(this.localCharacterId);
+    const originX = localPlayer ? localPlayer.mesh.position.x : fallbackX;
+    const originZ = localPlayer ? localPlayer.mesh.position.z : fallbackZ;
+
+    let bestDist = 5.5;
+    let bestId: WarpPortalId | null = null;
+    for (const portal of this.portalVisuals.values()) {
+      const d = Math.hypot(portal.x - originX, portal.z - originZ);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestId = portal.id;
+      }
+    }
+    return bestId;
+  }
+
+  getNearbyNpcId(fallbackX: number, fallbackZ: number): NpcId | null {
+    const localPlayer = this.playerVisuals.get(this.localCharacterId);
+    const originX = localPlayer ? localPlayer.mesh.position.x : fallbackX;
+    const originZ = localPlayer ? localPlayer.mesh.position.z : fallbackZ;
+
+    let bestDist = NPC_INTERACT_RANGE;
+    let bestId: NpcId | null = null;
+    for (const npc of this.npcVisuals.values()) {
+      const d = Math.hypot(npc.x - originX, npc.z - originZ);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestId = npc.id;
+      }
+    }
+    return bestId;
+  }
+
+  getNearestDropId(fallbackX: number, fallbackZ: number, maxRange = 8): string | null {
+    const localPlayer = this.playerVisuals.get(this.localCharacterId);
+    const originX = localPlayer ? localPlayer.mesh.position.x : fallbackX;
+    const originZ = localPlayer ? localPlayer.mesh.position.z : fallbackZ;
+
+    let bestDist = maxRange;
+    let bestId: string | null = null;
+    for (const drop of this.dropVisuals.values()) {
+      const dist = Math.hypot(drop.x - originX, drop.z - originZ);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        bestId = drop.id;
+      }
+    }
+    return bestId;
+  }
+
+  triggerHitFlash(targetId: string, kind: 'damage' | 'crit' | 'heal'): void {
+    const colorHex = kind === 'heal' ? '#34d399' : kind === 'crit' ? '#fde047' : '#ff6b6b';
+    const player = this.playerVisuals.get(targetId);
+    if (player) {
+      player.flashTimer = 0.16;
+      player.flashColor.set(colorHex);
+      return;
+    }
+    const monster = this.monsterVisuals.get(targetId);
+    if (monster) {
+      monster.flashTimer = 0.14;
+      monster.flashColor.set(kind === 'crit' ? '#fde047' : '#ffffff');
+    }
+  }
+
+  projectWorldPoint(
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+    x: number,
+    y: number,
+    z: number,
+  ): ScreenPoint {
+    if (width <= 0 || height <= 0) {
+      return { screenX: 0, screenY: 0, visible: false };
+    }
+    this.projectionScratch.set(x, y, z).project(camera);
+    const visible =
+      this.projectionScratch.z >= -1 &&
+      this.projectionScratch.z <= 1 &&
+      this.projectionScratch.x >= -1.2 &&
+      this.projectionScratch.x <= 1.2 &&
+      this.projectionScratch.y >= -1.2 &&
+      this.projectionScratch.y <= 1.2;
+
+    return {
+      screenX: (this.projectionScratch.x * 0.5 + 0.5) * width,
+      screenY: (-this.projectionScratch.y * 0.5 + 0.5) * height,
+      visible,
+    };
+  }
+
+  projectAll(
+    camera: THREE.Camera,
+    width: number,
+    height: number,
+  ): {
+    players: ProjectedPlayer[];
+    monsters: ProjectedMonster[];
+    drops: ProjectedDrop[];
+    npcs: ProjectedNpc[];
+    portals: ProjectedPortal[];
+  } {
+    const players: ProjectedPlayer[] = [];
+    for (const visual of this.playerVisuals.values()) {
+      const pt = this.projectWorldPoint(
+        camera,
+        width,
+        height,
+        visual.mesh.position.x,
+        HEAD_OVERLAY_HEIGHT,
+        visual.mesh.position.z,
+      );
+      players.push({
+        id: visual.id,
+        name: visual.name,
+        job: visual.job,
+        baseLevel: visual.baseLevel,
+        hp: visual.hp,
+        maxHp: visual.maxHp,
+        sp: visual.sp,
+        maxSp: visual.maxSp,
+        state: visual.state,
+        castingSkill: visual.castingSkill,
+        castEndsAt: visual.castEndsAt,
+        partyId: visual.partyId,
+        isGm: visual.isGm,
+        screenX: pt.screenX,
+        screenY: pt.screenY,
+        visible: pt.visible,
+      });
+    }
+
+    const monsters: ProjectedMonster[] = [];
+    for (const visual of this.monsterVisuals.values()) {
+      const headY = 1.35 * visual.scale + 0.35;
+      const pt = this.projectWorldPoint(
+        camera,
+        width,
+        height,
+        visual.mesh.position.x,
+        headY,
+        visual.mesh.position.z,
+      );
+      monsters.push({
+        id: visual.id,
+        monsterId: visual.monsterId,
+        mutation: visual.mutation,
+        resist: visual.resist,
+        hp: visual.hp,
+        maxHp: visual.maxHp,
+        screenX: pt.screenX,
+        screenY: pt.screenY,
+        visible: pt.visible,
+      });
+    }
+
+    const drops: ProjectedDrop[] = [];
+    for (const visual of this.dropVisuals.values()) {
+      const pt = this.projectWorldPoint(camera, width, height, visual.x, 0.95, visual.z);
+      drops.push({
+        id: visual.id,
+        kind: visual.kind,
+        itemId: visual.itemId,
+        amount: visual.amount,
+        screenX: pt.screenX,
+        screenY: pt.screenY,
+        visible: pt.visible,
+      });
+    }
+
+    const npcs: ProjectedNpc[] = [];
+    for (const npc of this.npcVisuals.values()) {
+      const pt = this.projectWorldPoint(camera, width, height, npc.x, HEAD_OVERLAY_HEIGHT, npc.z);
+      npcs.push({
+        id: npc.id,
+        name: npc.name,
+        nameTh: npc.nameTh,
+        screenX: pt.screenX,
+        screenY: pt.screenY,
+        visible: pt.visible,
+      });
+    }
+
+    const portals: ProjectedPortal[] = [];
+    for (const portal of this.portalVisuals.values()) {
+      const pt = this.projectWorldPoint(camera, width, height, portal.x, 4.15, portal.z);
+      portals.push({
+        id: portal.id,
+        label: portal.label,
+        labelTh: portal.labelTh,
+        color: portal.color,
+        screenX: pt.screenX,
+        screenY: pt.screenY,
+        visible: pt.visible,
+      });
+    }
+
+    return { players, monsters, drops, npcs, portals };
+  }
+
+  private ensurePlayerVisual(player: PlayerSnapshot): PlayerVisual {
+    const existing = this.playerVisuals.get(player.id);
+    if (existing) {
+      existing.name = player.name;
+      existing.job = player.job;
+      existing.baseLevel = player.baseLevel;
+      existing.hp = player.hp;
+      existing.maxHp = player.maxHp;
+      existing.sp = player.sp;
+      existing.maxSp = player.maxSp;
+      existing.state = player.state;
+      existing.castingSkill = player.castingSkill;
+      existing.castEndsAt = player.castEndsAt;
+      existing.partyId = player.partyId ?? null;
+      existing.isGm = player.isGm === true;
+      return existing;
+    }
+
+    const initialTex = this.sprites.getEquippedJobTexture(
+      player.job,
+      'idle',
+      player.equippedVisuals?.weapon ?? null,
+      player.equippedVisuals?.armor ?? null,
+    );
+    const material = new THREE.MeshStandardMaterial({
+      map: initialTex,
+      emissive: new THREE.Color('#ffffff'),
+      emissiveMap: initialTex,
+      emissiveIntensity: 0.22,
+      alphaTest: 0.5,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+
+    const mesh = new THREE.Mesh(this.sharedCharGeo, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.position.set(player.x, CHARACTER_SIZE / 2, player.z);
+    this.scene.add(mesh);
+
+    const upgradeRingMat = new THREE.MeshBasicMaterial({
+      color: '#38f6ff',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    });
+    const upgradeRing = new THREE.Mesh(this.sharedAuraGeo, upgradeRingMat);
+    upgradeRing.rotation.x = -Math.PI / 2;
+    upgradeRing.position.set(player.x, 0.055, player.z);
+    upgradeRing.visible = false;
+    this.scene.add(upgradeRing);
+
+    const visual: PlayerVisual = {
+      id: player.id,
+      job: player.job,
+      name: player.name,
+      baseLevel: player.baseLevel,
+      hp: player.hp,
+      maxHp: player.maxHp,
+      sp: player.sp,
+      maxSp: player.maxSp,
+      state: player.state,
+      castingSkill: player.castingSkill,
+      castEndsAt: player.castEndsAt,
+      partyId: player.partyId ?? null,
+      isGm: player.isGm === true,
+      weapon: player.equippedVisuals?.weapon ?? null,
+      armor: player.equippedVisuals?.armor ?? null,
+      maxUpgrade: player.equippedVisuals?.maxUpgrade ?? 0,
+      mesh,
+      upgradeRing,
+      currentFrame: 'idle',
+      walkPhase: 0,
+      facing: player.facing,
+      flashTimer: 0,
+      flashColor: new THREE.Color('#ffffff'),
+    };
+    this.playerVisuals.set(player.id, visual);
+    return visual;
+  }
+
+  private ensureMonsterVisual(monster: MonsterSnapshot): MonsterVisual {
+    const existing = this.monsterVisuals.get(monster.id);
+    if (existing && existing.mutation === monster.mutation) {
+      existing.hp = monster.hp;
+      existing.maxHp = monster.maxHp;
+      existing.resist = monster.resist;
+      existing.scale = monster.scale;
+      return existing;
+    }
+
+    if (existing) {
+      this.disposeMonsterVisual(existing);
+      this.monsterVisuals.delete(monster.id);
+    }
+
+    const mutDef = MUTATIONS[monster.mutation];
+    const isMutated = monster.mutation !== 'none';
+    const initialTex = this.sprites.getMonsterTexture(monster.monsterId, 'idle');
+    const tintColor = new THREE.Color(mutDef.tint);
+
+    const material = new THREE.MeshStandardMaterial({
+      map: initialTex,
+      color: tintColor,
+      emissive: isMutated ? tintColor.clone() : WHITE_COLOR.clone(),
+      emissiveMap: initialTex,
+      emissiveIntensity: isMutated ? 0.55 : 0.22,
+      alphaTest: 0.5,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.82,
+      metalness: 0.05,
+    });
+
+    const mesh = new THREE.Mesh(this.sharedMonsterGeo, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData['monsterId'] = monster.id;
+    const height = 1.35 * monster.scale;
+    mesh.position.set(monster.x, height / 2, monster.z);
+    this.scene.add(mesh);
+
+    let auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
+    if (isMutated) {
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: mutDef.tint,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      auraRing = new THREE.Mesh(this.sharedAuraGeo, auraMat);
+      auraRing.rotation.x = -Math.PI / 2;
+      auraRing.position.set(monster.x, 0.05, monster.z);
+      auraRing.scale.set(monster.scale, monster.scale, 1);
+      this.scene.add(auraRing);
+    }
+
+    const visual: MonsterVisual = {
+      id: monster.id,
+      monsterId: monster.monsterId,
+      mutation: monster.mutation,
+      resist: monster.resist,
+      hp: monster.hp,
+      maxHp: monster.maxHp,
+      scale: monster.scale,
+      mesh,
+      auraRing,
+      currentFrame: 'idle',
+      animPhase: 0,
+      facing: monster.facing,
+      flashTimer: 0,
+      flashColor: new THREE.Color('#ffffff'),
+      baseEmissive: isMutated ? tintColor.clone() : WHITE_COLOR.clone(),
+      baseEmissiveIntensity: isMutated ? 0.55 : 0.22,
+    };
+    this.monsterVisuals.set(monster.id, visual);
+    return visual;
+  }
+
+  private ensureDropVisual(drop: GroundDropSnapshot): DropVisual {
+    const existing = this.dropVisuals.get(drop.id);
+    if (existing) return existing;
+
+    const accent = dropAccentColor(drop.kind, drop.itemId);
+    const geo = drop.kind === 'gold' ? this.sharedGoldGeo : this.sharedItemGeo;
+    const mat = new THREE.MeshStandardMaterial({
+      color: accent,
+      emissive: new THREE.Color(accent),
+      emissiveIntensity: drop.itemId === 'chaos_dice' || drop.kind === 'gold' ? 1.15 : 0.75,
+      roughness: 0.25,
+      metalness: 0.4,
+      flatShading: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.position.set(drop.x, 0.38, drop.z);
+    mesh.userData['dropId'] = drop.id;
+    this.scene.add(mesh);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: accent,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.sharedDropRingGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(drop.x, 0.06, drop.z);
+    ring.userData['dropId'] = drop.id;
+    this.scene.add(ring);
+
+    const visual: DropVisual = {
+      id: drop.id,
+      kind: drop.kind,
+      itemId: drop.itemId,
+      amount: drop.amount,
+      x: drop.x,
+      z: drop.z,
+      mesh,
+      ring,
+      phase: (drop.x * 1.7 + drop.z * 2.3) % (Math.PI * 2),
+    };
+    this.dropVisuals.set(drop.id, visual);
+    return visual;
+  }
+
+  private disposeMonsterVisual(visual: MonsterVisual): void {
+    this.scene.remove(visual.mesh);
+    visual.mesh.material.dispose();
+    if (visual.auraRing) {
+      this.scene.remove(visual.auraRing);
+      visual.auraRing.material.dispose();
+    }
+  }
+
+  private disposeDropVisual(visual: DropVisual): void {
+    this.scene.remove(visual.mesh, visual.ring);
+    visual.mesh.material.dispose();
+    visual.ring.material.dispose();
+  }
+
+  private removeStaleVisuals(
+    activePlayers: ReadonlySet<string>,
+    activeMonsters: ReadonlySet<string>,
+    activeDrops: ReadonlySet<string>,
+  ): void {
+    for (const [id, visual] of this.playerVisuals.entries()) {
+      if (!activePlayers.has(id)) {
+        this.scene.remove(visual.mesh, visual.upgradeRing);
+        visual.mesh.material.dispose();
+        visual.upgradeRing.material.dispose();
+        this.playerVisuals.delete(id);
+      }
+    }
+
+    for (const [id, visual] of this.monsterVisuals.entries()) {
+      if (!activeMonsters.has(id)) {
+        this.disposeMonsterVisual(visual);
+        this.monsterVisuals.delete(id);
+        if (this.selectedMonsterId === id) {
+          this.selectedMonsterId = null;
+          this.targetMarker.visible = false;
+        }
+      }
+    }
+
+    for (const [id, visual] of this.dropVisuals.entries()) {
+      if (!activeDrops.has(id)) {
+        this.disposeDropVisual(visual);
+        this.dropVisuals.delete(id);
+      }
+    }
+  }
+
+  /**
+   * Interpolates all entities at 60 FPS and returns the local player's position
+   * (if present) so the camera can track it smoothly.
+   */
+  update(
+    nowMs: number,
+    dt: number,
+    elapsedSec: number,
+    cameraYaw: number,
+  ): { x: number; z: number } | null {
+    if (this.snapshotBuffer.length === 0) return null;
+
+    const renderTime = nowMs - INTERPOLATION_DELAY_MS;
+    let older = this.snapshotBuffer[0];
+    let newer = this.snapshotBuffer[this.snapshotBuffer.length - 1];
+
+    for (let i = 0; i < this.snapshotBuffer.length - 1; i += 1) {
+      const a = this.snapshotBuffer[i];
+      const b = this.snapshotBuffer[i + 1];
+      if (a && b && a.receivedAt <= renderTime && renderTime <= b.receivedAt) {
+        older = a;
+        newer = b;
+        break;
+      }
+    }
+
+    if (!older || !newer) return null;
+
+    const span = newer.receivedAt - older.receivedAt;
+    const alpha = span > 0 ? clamp((renderTime - older.receivedAt) / span, 0, 1) : 1;
+
+    const olderPlayers = new Map<string, PlayerSnapshot>();
+    for (const p of older.snapshot.players) olderPlayers.set(p.id, p);
+
+    const olderMonsters = new Map<string, MonsterSnapshot>();
+    for (const m of older.snapshot.monsters) olderMonsters.set(m.id, m);
+
+    const activePlayerIds = new Set<string>();
+    const activeMonsterIds = new Set<string>();
+    const activeDropIds = new Set<string>();
+    let localPos: { x: number; z: number } | null = null;
+
+    // Players
+    for (const targetPlayer of newer.snapshot.players) {
+      activePlayerIds.add(targetPlayer.id);
+      const visual = this.ensurePlayerVisual(targetPlayer);
+      const prev = olderPlayers.get(targetPlayer.id);
+
+      const x = prev ? THREE.MathUtils.lerp(prev.x, targetPlayer.x, alpha) : targetPlayer.x;
+      const z = prev ? THREE.MathUtils.lerp(prev.z, targetPlayer.z, alpha) : targetPlayer.z;
+
+      const isDead = targetPlayer.state === 'dead';
+      visual.mesh.position.set(x, isDead ? 0.35 : CHARACTER_SIZE / 2, z);
+      visual.mesh.rotation.set(isDead ? -Math.PI / 2.2 : 0, cameraYaw, 0);
+
+      visual.facing = targetPlayer.facing;
+      visual.mesh.scale.x = targetPlayer.facing < 0 ? -1 : 1;
+
+      let nextFrame: JobSpriteFrame = 'idle';
+      if (targetPlayer.state === 'moving' || targetPlayer.state === 'attacking') {
+        visual.walkPhase += dt * (targetPlayer.state === 'attacking' ? 9.5 : 7.5);
+        nextFrame = Math.floor(visual.walkPhase) % 2 === 0 ? 'walkA' : 'walkB';
+      } else {
+        visual.walkPhase = 0;
+      }
+
+      const nextWeapon = targetPlayer.equippedVisuals?.weapon ?? null;
+      const nextArmor = targetPlayer.equippedVisuals?.armor ?? null;
+      const nextMaxUpgrade = targetPlayer.equippedVisuals?.maxUpgrade ?? 0;
+      const gearChanged = nextWeapon !== visual.weapon || nextArmor !== visual.armor;
+
+      if (nextFrame !== visual.currentFrame || gearChanged) {
+        visual.currentFrame = nextFrame;
+        visual.weapon = nextWeapon;
+        visual.armor = nextArmor;
+        const nextTex = this.sprites.getEquippedJobTexture(
+          visual.job,
+          nextFrame,
+          nextWeapon,
+          nextArmor,
+        );
+        visual.mesh.material.map = nextTex;
+        visual.mesh.material.emissiveMap = nextTex;
+        visual.mesh.material.needsUpdate = true;
+      }
+
+      visual.maxUpgrade = nextMaxUpgrade;
+      if (nextMaxUpgrade >= 7 && !isDead) {
+        visual.upgradeRing.visible = true;
+        visual.upgradeRing.position.set(x, 0.055, z);
+        const pulse = 1.05 + Math.sin(elapsedSec * 5.2) * 0.1;
+        visual.upgradeRing.scale.set(pulse, pulse, 1);
+        visual.upgradeRing.material.color.set(nextMaxUpgrade >= 10 ? '#ffd84a' : '#38f6ff');
+      } else {
+        visual.upgradeRing.visible = false;
+      }
+
+      if (visual.flashTimer > 0) {
+        visual.flashTimer = Math.max(0, visual.flashTimer - dt);
+        visual.mesh.material.emissive.copy(visual.flashColor);
+        visual.mesh.material.emissiveIntensity = 1.6;
+      } else {
+        visual.mesh.material.emissive.copy(WHITE_COLOR);
+        visual.mesh.material.emissiveIntensity = isDead ? 0.05 : 0.22;
+      }
+
+      if (targetPlayer.id === this.localCharacterId) {
+        localPos = { x, z };
+      }
+    }
+
+    // Monsters
+    for (const targetMonster of newer.snapshot.monsters) {
+      activeMonsterIds.add(targetMonster.id);
+      const visual = this.ensureMonsterVisual(targetMonster);
+      const prev = olderMonsters.get(targetMonster.id);
+
+      const x = prev ? THREE.MathUtils.lerp(prev.x, targetMonster.x, alpha) : targetMonster.x;
+      const z = prev ? THREE.MathUtils.lerp(prev.z, targetMonster.z, alpha) : targetMonster.z;
+      const height = 1.35 * targetMonster.scale;
+
+      visual.mesh.position.set(x, height / 2, z);
+      visual.mesh.rotation.set(0, cameraYaw, 0);
+      visual.facing = targetMonster.facing;
+      visual.mesh.scale.set(
+        targetMonster.facing < 0 ? -targetMonster.scale : targetMonster.scale,
+        targetMonster.scale,
+        1,
+      );
+
+      if (visual.auraRing) {
+        const pulse = 1 + Math.sin(elapsedSec * 4.5) * 0.08;
+        visual.auraRing.position.set(x, 0.05, z);
+        visual.auraRing.scale.set(targetMonster.scale * pulse, targetMonster.scale * pulse, 1);
+      }
+
+      visual.animPhase +=
+        dt * (targetMonster.state === 'moving' || targetMonster.state === 'attacking' ? 6.5 : 2.2);
+      const nextFrame: MonsterSpriteFrame = Math.floor(visual.animPhase) % 2 === 0 ? 'idle' : 'move';
+      if (nextFrame !== visual.currentFrame) {
+        visual.currentFrame = nextFrame;
+        const nextTex = this.sprites.getMonsterTexture(visual.monsterId, nextFrame);
+        visual.mesh.material.map = nextTex;
+        visual.mesh.material.emissiveMap = nextTex;
+        visual.mesh.material.needsUpdate = true;
+      }
+
+      if (visual.flashTimer > 0) {
+        visual.flashTimer = Math.max(0, visual.flashTimer - dt);
+        visual.mesh.material.emissive.copy(visual.flashColor);
+        visual.mesh.material.emissiveIntensity = 1.9;
+      } else {
+        visual.mesh.material.emissive.copy(visual.baseEmissive);
+        visual.mesh.material.emissiveIntensity = visual.baseEmissiveIntensity;
+      }
+
+      if (this.selectedMonsterId === targetMonster.id) {
+        this.targetMarker.visible = true;
+        this.targetMarker.position.set(x, 0.07, z);
+        const s = targetMonster.scale * (1 + Math.sin(elapsedSec * 7) * 0.06);
+        this.targetMarker.scale.set(s, s, 1);
+      }
+    }
+
+    // Ground Drops
+    for (const drop of newer.snapshot.drops) {
+      activeDropIds.add(drop.id);
+      const visual = this.ensureDropVisual(drop);
+      const bob = Math.sin(elapsedSec * 3.8 + visual.phase) * 0.1;
+      visual.mesh.position.set(visual.x, 0.4 + bob, visual.z);
+      visual.mesh.rotation.y = elapsedSec * 1.9 + visual.phase;
+      const ringPulse = 0.92 + Math.sin(elapsedSec * 4.2 + visual.phase) * 0.12;
+      visual.ring.scale.set(ringPulse, ringPulse, 1);
+    }
+
+    // Keep NPC billboards facing the camera horizontally with gentle ring pulse
+    for (const npc of this.npcVisuals.values()) {
+      npc.mesh.rotation.set(0, cameraYaw, 0);
+      const pulse = 1.2 + Math.sin(elapsedSec * 3.0) * 0.08;
+      npc.ring.scale.set(pulse, pulse, 1);
+    }
+
+    this.removeStaleVisuals(activePlayerIds, activeMonsterIds, activeDropIds);
+    return localPos;
+  }
+
+  dispose(): void {
+    for (const visual of this.playerVisuals.values()) {
+      this.scene.remove(visual.mesh, visual.upgradeRing);
+      visual.mesh.material.dispose();
+      visual.upgradeRing.material.dispose();
+    }
+    this.playerVisuals.clear();
+
+    this.clearStaticMapMarkers();
+
+    for (const visual of this.monsterVisuals.values()) {
+      this.disposeMonsterVisual(visual);
+    }
+    this.monsterVisuals.clear();
+
+    for (const visual of this.dropVisuals.values()) {
+      this.disposeDropVisual(visual);
+    }
+    this.dropVisuals.clear();
+
+    this.scene.remove(this.targetMarker);
+    this.targetMarker.geometry.dispose();
+    this.targetMarker.material.dispose();
+
+    this.sharedCharGeo.dispose();
+    this.sharedMonsterGeo.dispose();
+    this.sharedAuraGeo.dispose();
+    this.sharedGoldGeo.dispose();
+    this.sharedItemGeo.dispose();
+    this.sharedDropRingGeo.dispose();
+    this.sharedPortalHitGeo.dispose();
+  }
+}

@@ -1,0 +1,909 @@
+/**
+ * GameLoop: 20Hz (50ms) server-authoritative world orchestrator for rift_nexus_01.
+ * Coordinates MonsterManager, CombatManager, LootManager, FieldEventManager,
+ * and ChaosDiceService while owning player movement, map chat, and 60s Auto-Save.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  AUTO_SAVE_INTERVAL_MS,
+  CHAT_MAX_LENGTH,
+  CHAT_RATE_LIMIT_MS,
+  DEFAULT_MAP_ID,
+  FIELD_EVENTS,
+  ITEMS,
+  JOBS,
+  MAPS,
+  MONSTERS,
+  MUTATIONS,
+  PICKUP_RANGE,
+  TICK_MS,
+  WARP_COOLDOWN_MS,
+  WARP_PORTALS,
+  WARP_PORTAL_IDS,
+  baseExpToNext,
+  clamp,
+  computeDerivedStats,
+  distance2D,
+  jobExpToNext,
+} from '@game/shared';
+import type { Rng } from '@game/shared';
+import type {
+  AckResult,
+  AffixChoice,
+  BossTelegraphSnapshot,
+  ChaosAffix,
+  DiceResult,
+  EquippedVisuals,
+  FieldEventId,
+  FieldState,
+  GroundDropSnapshot,
+  ItemId,
+  MapId,
+  MonsterId,
+  MonsterSnapshot,
+  MoveDirIntent,
+  MutationType,
+  PartyState,
+  PlayerSnapshot,
+  SelfState,
+  SellJunkResult,
+  SkillId,
+  SkillTreeNodeId,
+  StatKey,
+  UpgradeResult,
+  Vec2,
+  WarpPortalId,
+  WorldAnnouncement,
+  WorldSnapshot,
+} from '@game/shared';
+import { ChaosDiceService } from './chaosDiceService.js';
+import type { CharacterPersistPayload } from './characterService.js';
+import { CombatManager } from './combatManager.js';
+import { FieldEventManager } from './fieldEventManager.js';
+import { LootManager } from './lootManager.js';
+import { MonsterManager } from './monsterManager.js';
+import { PartyManager } from './partyManager.js';
+import { ShopService } from './shopService.js';
+import type {
+  ChatResult,
+  WorldCallbacks,
+  WorldContext,
+  WorldDrop,
+  WorldMonster,
+  WorldPlayer,
+  WorldTelegraph,
+} from './worldTypes.js';
+
+const REGEN_INTERVAL_MS = 3_000;
+
+export class GameLoop {
+  readonly mapId: MapId;
+  private readonly players = new Map<string, WorldPlayer>();
+  private readonly monsters: Map<string, WorldMonster>;
+  private readonly drops = new Map<string, WorldDrop>();
+  private readonly telegraphs = new Map<string, WorldTelegraph>();
+  private readonly callbacks: WorldCallbacks;
+  private readonly rng: Rng;
+
+  private readonly monsterManager = new MonsterManager();
+  private readonly lootManager = new LootManager();
+  private readonly combatManager = new CombatManager(this.lootManager);
+  private readonly fieldEventManager: FieldEventManager;
+  private readonly chaosDiceService = new ChaosDiceService();
+  private readonly shopService = new ShopService();
+  private readonly partyManager: PartyManager;
+  private readonly ctx: WorldContext;
+
+  private tickCount = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private lastAutoSaveAt: number;
+
+  constructor(
+    callbacks: WorldCallbacks,
+    options?: {
+      readonly mapId?: MapId;
+      readonly rng?: Rng;
+      readonly now?: number;
+      readonly partyManager?: PartyManager;
+    },
+  ) {
+    this.mapId = options?.mapId ?? DEFAULT_MAP_ID;
+    this.callbacks = callbacks;
+    this.rng = options?.rng ?? Math.random;
+    this.partyManager = options?.partyManager ?? new PartyManager();
+    const now = options?.now ?? Date.now();
+    this.lastAutoSaveAt = now;
+    this.fieldEventManager = new FieldEventManager(this.rng, now);
+    this.monsters = this.monsterManager.spawnInitialMonsters(this.mapId, this.rng, now);
+
+    this.ctx = {
+      mapId: this.mapId,
+      players: this.players,
+      monsters: this.monsters,
+      drops: this.drops,
+      telegraphs: this.telegraphs,
+      rng: this.rng,
+      callbacks: this.callbacks,
+      getFieldState: () => this.fieldEventManager.getState(),
+      recomputeDerived: (player) => this.recomputeDerived(player),
+      toSelfState: (player) => this.toSelfState(player),
+      toPersistPayload: (player) => this.toPersistPayload(player),
+      announce: (kind, message, at) => this.announce(kind, message, at),
+      getPartyMembersInRange: (player, origin) =>
+        this.partyManager.getPartyMembersInRange(this.ctx, player, origin),
+    };
+  }
+
+  start(): void {
+    if (this.timer !== null) return;
+    this.timer = setInterval(() => {
+      this.step();
+    }, TICK_MS);
+  }
+
+  stop(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  getFieldState(): FieldState {
+    return this.fieldEventManager.getState();
+  }
+
+  getMonsters(): ReadonlyMap<string, WorldMonster> {
+    return this.monsters;
+  }
+
+  getDrops(): ReadonlyMap<string, WorldDrop> {
+    return this.drops;
+  }
+
+  getTelegraphs(): ReadonlyMap<string, WorldTelegraph> {
+    return this.telegraphs;
+  }
+
+  getPlayer(characterId: string): WorldPlayer | undefined {
+    return this.players.get(characterId);
+  }
+
+  playerCount(): number {
+    return this.players.size;
+  }
+
+  getAllPersistPayloads(): CharacterPersistPayload[] {
+    const out: CharacterPersistPayload[] = [];
+    for (const player of this.players.values()) {
+      out.push(this.toPersistPayload(player));
+    }
+    return out;
+  }
+
+  announce(
+    kind: WorldAnnouncement['kind'],
+    message: string,
+    now: number = Date.now(),
+  ): void {
+    this.callbacks.onAnnounce?.(this.mapId, {
+      id: randomUUID(),
+      kind,
+      message,
+      sentAt: now,
+    });
+  }
+
+  recomputeDerived(player: WorldPlayer): void {
+    const equipped = player.inventory
+      .filter((entry) => entry.equipped)
+      .map((entry) => ({ itemId: entry.itemId, upgradeLevel: entry.upgradeLevel }));
+    player.derived = computeDerivedStats({
+      job: player.job,
+      stats: player.stats,
+      baseLevel: player.baseLevel,
+      affix: player.chaosAffix,
+      equipped,
+      fieldEvent: this.fieldEventManager.getState().current,
+      skillLevels: player.skillLevels,
+    });
+    player.hp = clamp(player.hp, 0, player.derived.maxHp);
+    player.sp = clamp(player.sp, 0, player.derived.maxSp);
+  }
+
+  private computeEquippedVisuals(player: WorldPlayer): EquippedVisuals {
+    let weapon: ItemId | null = null;
+    let armor: ItemId | null = null;
+    let maxUpgrade = 0;
+
+    for (const entry of player.inventory) {
+      if (!entry.equipped) continue;
+      const eff = ITEMS[entry.itemId].effect;
+      if (eff.type !== 'equip') continue;
+      if (eff.slot === 'weapon') weapon = entry.itemId;
+      else if (eff.slot === 'armor') armor = entry.itemId;
+      if (entry.upgradeLevel > maxUpgrade) maxUpgrade = entry.upgradeLevel;
+    }
+
+    return { weapon, armor, maxUpgrade };
+  }
+
+  toSelfState(player: WorldPlayer): SelfState {
+    return {
+      characterId: player.characterId,
+      name: player.name,
+      job: player.job,
+      mapId: this.mapId,
+      isGm: player.isGm,
+      baseLevel: player.baseLevel,
+      jobLevel: player.jobLevel,
+      baseExp: player.baseExp,
+      baseExpToNext: baseExpToNext(player.baseLevel),
+      jobExp: player.jobExp,
+      jobExpToNext: jobExpToNext(player.jobLevel),
+      statusPoints: player.statusPoints,
+      skillPoints: player.skillPoints,
+      skillLevels: { ...player.skillLevels },
+      stats: { ...player.stats },
+      derived: player.derived,
+      hp: player.hp,
+      sp: player.sp,
+      gold: player.gold,
+      chaosAffix: player.chaosAffix,
+      pendingAffix: player.pendingAffix,
+      inventory: player.inventory.map((item) => ({ ...item })),
+      hotbar: player.hotbar,
+      skillCooldowns: { ...player.skillCooldowns },
+    };
+  }
+
+  toPersistPayload(player: WorldPlayer): CharacterPersistPayload {
+    return {
+      characterId: player.characterId,
+      mapId: this.mapId,
+      baseLevel: player.baseLevel,
+      jobLevel: player.jobLevel,
+      baseExp: player.baseExp,
+      jobExp: player.jobExp,
+      statusPoints: player.statusPoints,
+      skillPoints: player.skillPoints,
+      skillLevels: { ...player.skillLevels },
+      stats: { ...player.stats },
+      hp: player.hp,
+      sp: player.sp,
+      gold: player.gold,
+      chaosAffix: player.chaosAffix,
+      pendingAffix: player.pendingAffix,
+      x: player.x,
+      z: player.z,
+      inventory: player.inventory.map((item) => ({ ...item })),
+    };
+  }
+
+  addPlayer(
+    userId: string,
+    socketId: string,
+    selfState: SelfState,
+    spawnPos: Vec2,
+    now: number = Date.now(),
+    options?: { readonly partyId?: string | null; readonly lastWarpAt?: number },
+  ): WorldPlayer {
+    const bounds = MAPS[this.mapId].bounds;
+    const player: WorldPlayer = {
+      characterId: selfState.characterId,
+      userId,
+      socketId,
+      name: selfState.name,
+      job: selfState.job,
+      baseLevel: selfState.baseLevel,
+      jobLevel: selfState.jobLevel,
+      baseExp: selfState.baseExp,
+      jobExp: selfState.jobExp,
+      statusPoints: selfState.statusPoints,
+      skillPoints: selfState.skillPoints,
+      skillLevels: { ...selfState.skillLevels },
+      isGm: selfState.isGm,
+      stats: { ...selfState.stats },
+      derived: selfState.derived,
+      hp: selfState.hp,
+      sp: selfState.sp,
+      gold: selfState.gold,
+      chaosAffix: selfState.chaosAffix,
+      pendingAffix: selfState.pendingAffix,
+      inventory: selfState.inventory.map((entry) => ({ ...entry })),
+      hotbar: selfState.hotbar,
+      skillCooldowns: { ...selfState.skillCooldowns },
+      x: clamp(spawnPos.x, bounds.minX, bounds.maxX),
+      z: clamp(spawnPos.z, bounds.minZ, bounds.maxZ),
+      facing: 1,
+      state: selfState.hp > 0 ? 'idle' : 'dead',
+      moveTarget: null,
+      moveDir: { dx: 0, dz: 0 },
+      attackTargetId: null,
+      pickupTargetId: null,
+      nextAutoAttackAt: now,
+      nextItemUseAt: now,
+      activeCast: null,
+      partyId: options?.partyId ?? null,
+      lastWarpAt: options?.lastWarpAt ?? 0,
+      lastRegenAt: now,
+      lastChatAt: 0,
+    };
+
+    this.recomputeDerived(player);
+    this.players.set(player.characterId, player);
+    return player;
+  }
+
+  removePlayer(
+    characterId: string,
+    options?: { readonly keepParty?: boolean },
+  ): CharacterPersistPayload | null {
+    const existing = this.players.get(characterId);
+    if (!existing) return null;
+    const snapshot = this.toPersistPayload(existing);
+    const prevPartyId = existing.partyId;
+    this.players.delete(characterId);
+    if (!options?.keepParty) {
+      this.partyManager.handlePlayerRemoved(this.ctx, characterId, prevPartyId);
+    }
+    for (const monster of this.monsters.values()) {
+      if (monster.targetId === characterId) {
+        monster.targetId = null;
+      }
+    }
+    return snapshot;
+  }
+
+  // --- Player Intents (delegated to domain managers) ---
+
+  setMoveTo(characterId: string, target: Vec2): boolean {
+    const player = this.players.get(characterId);
+    if (!player || player.state === 'dead') return false;
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.z)) return false;
+
+    this.combatManager.cancelCast(this.ctx, player);
+    player.attackTargetId = null;
+    player.pickupTargetId = null;
+    const bounds = MAPS[this.mapId].bounds;
+    player.moveTarget = {
+      x: clamp(target.x, bounds.minX, bounds.maxX),
+      z: clamp(target.z, bounds.minZ, bounds.maxZ),
+    };
+    player.moveDir = { dx: 0, dz: 0 };
+    return true;
+  }
+
+  setMoveDir(characterId: string, dir: MoveDirIntent): boolean {
+    const player = this.players.get(characterId);
+    if (!player || player.state === 'dead') return false;
+
+    player.moveDir = { dx: dir.dx, dz: dir.dz };
+    if (dir.dx !== 0 || dir.dz !== 0) {
+      this.combatManager.cancelCast(this.ctx, player);
+      player.moveTarget = null;
+      player.attackTargetId = null;
+      player.pickupTargetId = null;
+    }
+    return true;
+  }
+
+  setAttackTarget(characterId: string, monsterId: string): boolean {
+    const player = this.players.get(characterId);
+    if (!player || player.state === 'dead') return false;
+    const monster = this.monsters.get(monsterId);
+    if (!monster || monster.state === 'dead') return false;
+
+    player.attackTargetId = monsterId;
+    player.pickupTargetId = null;
+    player.moveTarget = null;
+    player.moveDir = { dx: 0, dz: 0 };
+    return true;
+  }
+
+  stopAttack(characterId: string): void {
+    const player = this.players.get(characterId);
+    if (!player) return;
+    player.attackTargetId = null;
+    player.pickupTargetId = null;
+  }
+
+  useSkill(
+    characterId: string,
+    skillId: SkillId,
+    requestedTargetId: string | null,
+    now: number = Date.now(),
+  ): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.combatManager.useSkill(this.ctx, player, skillId, requestedTargetId, now);
+  }
+
+  useItem(characterId: string, itemId: ItemId, now: number = Date.now()): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.combatManager.useItem(this.ctx, player, itemId, now);
+  }
+
+  respawnPlayer(characterId: string): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.combatManager.respawnPlayer(this.ctx, player);
+  }
+
+  pickupDrop(characterId: string, dropId: string, now: number = Date.now()): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.lootManager.requestPickup(
+      this.ctx,
+      player,
+      dropId,
+      (p) => this.combatManager.cancelCast(this.ctx, p),
+      now,
+    );
+  }
+
+  allocateStat(characterId: string, stat: StatKey, amount: number): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.chaosDiceService.allocateStat(this.ctx, player, stat, amount);
+  }
+
+  toggleEquip(characterId: string, itemId: ItemId, equip: boolean): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.chaosDiceService.toggleEquip(this.ctx, player, itemId, equip);
+  }
+
+  rollChaosDice(characterId: string, now: number = Date.now()): AckResult<DiceResult> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.chaosDiceService.roll(this.ctx, player, now);
+  }
+
+  resolveChaosDice(characterId: string, choice: AffixChoice): AckResult<ChaosAffix | null> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.chaosDiceService.resolve(this.ctx, player, choice);
+  }
+
+  buyItem(characterId: string, itemId: ItemId, quantity: number): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.shopService.buyItem(this.ctx, player, itemId, quantity);
+  }
+
+  sellItem(characterId: string, itemId: ItemId, quantity: number): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.shopService.sellItem(this.ctx, player, itemId, quantity);
+  }
+
+  sellAllJunk(characterId: string): AckResult<SellJunkResult> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.shopService.sellAllJunk(this.ctx, player);
+  }
+
+  upgradeItem(
+    characterId: string,
+    itemId: ItemId,
+    now: number = Date.now(),
+  ): AckResult<UpgradeResult> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.shopService.upgradeItem(this.ctx, player, itemId, now);
+  }
+
+  createParty(characterId: string): AckResult<PartyState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.partyManager.createParty(this.ctx, player);
+  }
+
+  inviteToParty(
+    characterId: string,
+    targetCharacterId: string,
+    now: number = Date.now(),
+  ): AckResult<{ invitedName: string }> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.partyManager.invitePlayer(this.ctx, player, targetCharacterId, now);
+  }
+
+  respondPartyInvite(
+    characterId: string,
+    inviteId: string,
+    accept: boolean,
+    now: number = Date.now(),
+  ): AckResult<PartyState | null> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.partyManager.respondInvite(this.ctx, player, inviteId, accept, now);
+  }
+
+  leaveParty(characterId: string): AckResult<{ left: true }> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.partyManager.leaveParty(this.ctx, player);
+  }
+
+  kickPartyMember(characterId: string, targetCharacterId: string): AckResult<PartyState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.partyManager.kickMember(this.ctx, player, targetCharacterId);
+  }
+
+  upgradeSkillNode(characterId: string, nodeId: SkillTreeNodeId): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.chaosDiceService.upgradeSkillNode(this.ctx, player, nodeId);
+  }
+
+  forceFieldEvent(eventId: FieldEventId, now: number = Date.now()): FieldState {
+    return this.fieldEventManager.forceShift(this.ctx, eventId, now);
+  }
+
+  spawnGmMonster(
+    monsterId: MonsterId,
+    mutation: MutationType,
+    origin: Vec2,
+    now: number = Date.now(),
+  ): AckResult<{ id: string; label: string }> {
+    const spawned = this.monsterManager.spawnAdminMonster(
+      this.monsters,
+      this.mapId,
+      monsterId,
+      mutation,
+      origin,
+      this.rng,
+      now,
+    );
+    if (!spawned) {
+      return { ok: false, error: 'ถึงเพดานจำนวนมอนสเตอร์ที่เสกเสริมในแมปนี้แล้ว' };
+    }
+    const monDef = MONSTERS[monsterId];
+    const label = mutation === 'none' ? monDef.name : `${MUTATIONS[mutation].name} ${monDef.name}`;
+    if (monDef.tier === 'miniboss') {
+      this.announce(
+        'boss_spawn',
+        `👑 [GM Event] บอส ${label} ปรากฏตัวใน ${MAPS[this.mapId].name}!`,
+        now,
+      );
+    }
+    return { ok: true, data: { id: spawned.id, label } };
+  }
+
+  findPlayerByName(targetName: string): WorldPlayer | undefined {
+    const needle = targetName.trim().toLowerCase();
+    for (const p of this.players.values()) {
+      if (p.name.toLowerCase() === needle) return p;
+    }
+    return undefined;
+  }
+
+  validatePortalUse(
+    characterId: string,
+    portalId: WarpPortalId,
+    now: number = Date.now(),
+  ): AckResult<WorldPlayer> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    if (player.state === 'dead') {
+      return { ok: false, error: 'ไม่สามารถวาร์ปขณะหมดสติได้' };
+    }
+    const portal = WARP_PORTALS[portalId];
+    if (portal.fromMapId !== this.mapId) {
+      return { ok: false, error: 'ประตูวาร์ปไม่ได้อยู่ในแผนที่นี้' };
+    }
+    if (now - player.lastWarpAt < WARP_COOLDOWN_MS) {
+      return { ok: false, error: 'กรุณารอสักครู่ก่อนวาร์ปอีกครั้ง' };
+    }
+    if (distance2D(player, portal) > portal.radius + 3.0) {
+      return { ok: false, error: 'กรุณาเดินเข้าใกล้ประตูวาร์ปก่อนใช้งาน' };
+    }
+    return { ok: true, data: player };
+  }
+
+  handleChat(characterId: string, rawText: string, now: number = Date.now()): ChatResult {
+    const player = this.players.get(characterId);
+    if (!player) {
+      return { ok: false, code: 'invalid_intent', message: 'ยังไม่เข้าสู่แผนที่' };
+    }
+    if (now - player.lastChatAt < CHAT_RATE_LIMIT_MS) {
+      return { ok: false, code: 'rate_limited', message: 'ส่งข้อความเร็วเกินไป กรุณารอสักครู่' };
+    }
+
+    const cleaned = rawText
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, CHAT_MAX_LENGTH);
+
+    if (cleaned.length === 0) {
+      return { ok: false, code: 'invalid_intent', message: 'ไม่สามารถส่งข้อความว่างได้' };
+    }
+
+    player.lastChatAt = now;
+    return {
+      ok: true,
+      message: {
+        id: randomUUID(),
+        senderId: player.characterId,
+        senderName: player.name,
+        text: cleaned,
+        sentAt: now,
+      },
+    };
+  }
+
+  buildSnapshot(now: number = Date.now()): WorldSnapshot {
+    const players: PlayerSnapshot[] = [];
+    for (const p of this.players.values()) {
+      players.push({
+        id: p.characterId,
+        name: p.name,
+        job: p.job,
+        x: Math.round(p.x * 1000) / 1000,
+        z: Math.round(p.z * 1000) / 1000,
+        facing: p.facing,
+        state: p.state,
+        hp: p.hp,
+        maxHp: p.derived.maxHp,
+        sp: p.sp,
+        maxSp: p.derived.maxSp,
+        baseLevel: p.baseLevel,
+        jobLevel: p.jobLevel,
+        castingSkill: p.activeCast?.skillId ?? null,
+        castEndsAt: p.activeCast?.endsAt ?? null,
+        affixTier: p.chaosAffix?.tier ?? null,
+        equippedVisuals: this.computeEquippedVisuals(p),
+        partyId: p.partyId,
+        isGm: p.isGm,
+      });
+    }
+
+    const monsters: MonsterSnapshot[] = [];
+    for (const m of this.monsters.values()) {
+      if (m.state !== 'dead') {
+        monsters.push(this.monsterManager.toSnapshot(m));
+      }
+    }
+
+    const drops: GroundDropSnapshot[] = [];
+    for (const d of this.drops.values()) {
+      drops.push({
+        id: d.id,
+        kind: d.kind,
+        itemId: d.itemId,
+        amount: d.amount,
+        x: d.x,
+        z: d.z,
+        ownerId: d.ownerId,
+        ownerPartyId: d.ownerPartyId,
+        ownerUntil: d.ownerUntil,
+        expiresAt: d.expiresAt,
+      });
+    }
+
+    const telegraphs: BossTelegraphSnapshot[] = [];
+    for (const t of this.telegraphs.values()) {
+      telegraphs.push({
+        id: t.id,
+        casterId: t.casterId,
+        skillName: t.skillName,
+        skillNameTh: t.skillNameTh,
+        x: t.x,
+        z: t.z,
+        radius: t.radius,
+        startedAt: t.startedAt,
+        detonatesAt: t.detonatesAt,
+      });
+    }
+
+    return {
+      tick: this.tickCount,
+      serverTime: now,
+      mapId: this.mapId,
+      players,
+      monsters,
+      drops,
+      telegraphs,
+      field: this.fieldEventManager.getState(),
+    };
+  }
+
+  /** Advances the world simulation by one fixed 20Hz tick (TICK_MS = 50ms). */
+  step(now: number = Date.now()): void {
+    this.tickCount += 1;
+    const dt = TICK_MS / 1000;
+    const bounds = MAPS[this.mapId].bounds;
+
+    // 1. Chaos Field Shift (every 5 minutes)
+    this.fieldEventManager.step(this.ctx, now);
+
+    // 2. Expire old ground drops (60s) & stale party invites
+    this.lootManager.expireDrops(this.ctx, now);
+    if (this.tickCount % 20 === 0) {
+      this.partyManager.pruneExpiredInvites(now);
+    }
+
+    // 3. Auto-Save every 60 seconds
+    if (now - this.lastAutoSaveAt >= AUTO_SAVE_INTERVAL_MS) {
+      this.lastAutoSaveAt = now;
+      for (const player of this.players.values()) {
+        this.callbacks.onSaveCharacter?.(this.toPersistPayload(player), 'interval');
+      }
+    }
+
+    const currentField = this.fieldEventManager.getState().current;
+    const regenMult = FIELD_EVENTS[currentField].modifiers.regenMultiplier;
+
+    // 4. Player Casting, Movement, Auto-Pickup, ASPD Auto-Attack & Passive Regen
+    for (const player of this.players.values()) {
+      if (player.state === 'dead') continue;
+
+      if (player.activeCast !== null) {
+        if (now >= player.activeCast.endsAt) {
+          const cast = player.activeCast;
+          player.activeCast = null;
+          player.state = 'idle';
+          this.combatManager.executeSkill(this.ctx, player, cast.skillId, cast.targetId, now);
+        } else {
+          player.state = 'casting';
+        }
+        continue;
+      }
+
+      const jobDef = JOBS[player.job];
+      const speed = jobDef.moveSpeed;
+      const { dx, dz } = player.moveDir;
+
+      if (dx !== 0 || dz !== 0) {
+        const len = Math.hypot(dx, dz);
+        const nx = dx / len;
+        const nz = dz / len;
+        const nextX = clamp(player.x + nx * speed * dt, bounds.minX, bounds.maxX);
+        const nextZ = clamp(player.z + nz * speed * dt, bounds.minZ, bounds.maxZ);
+        const moved = Math.hypot(nextX - player.x, nextZ - player.z) > 0.0005;
+
+        if (dx < 0) player.facing = -1;
+        else if (dx > 0) player.facing = 1;
+
+        player.x = nextX;
+        player.z = nextZ;
+        player.state = moved ? 'moving' : 'idle';
+      } else if (player.pickupTargetId !== null) {
+        const drop = this.drops.get(player.pickupTargetId);
+        if (!drop) {
+          player.pickupTargetId = null;
+          player.state = 'idle';
+        } else {
+          const vx = drop.x - player.x;
+          const vz = drop.z - player.z;
+          const dist = Math.hypot(vx, vz);
+          if (Math.abs(vx) > 0.05) player.facing = vx < 0 ? -1 : 1;
+
+          if (dist <= PICKUP_RANGE) {
+            player.state = 'idle';
+            this.lootManager.executeAtomicPickup(this.ctx, player, drop.id, now);
+          } else {
+            const stepDist = Math.min(dist, speed * dt);
+            player.x = clamp(player.x + (vx / dist) * stepDist, bounds.minX, bounds.maxX);
+            player.z = clamp(player.z + (vz / dist) * stepDist, bounds.minZ, bounds.maxZ);
+            player.state = 'moving';
+          }
+        }
+      } else if (player.moveTarget !== null) {
+        const vx = player.moveTarget.x - player.x;
+        const vz = player.moveTarget.z - player.z;
+        const dist = Math.hypot(vx, vz);
+        const maxStep = speed * dt;
+
+        if (dist <= maxStep || dist < 0.05) {
+          player.x = clamp(player.moveTarget.x, bounds.minX, bounds.maxX);
+          player.z = clamp(player.moveTarget.z, bounds.minZ, bounds.maxZ);
+          player.moveTarget = null;
+          player.state = 'idle';
+        } else {
+          const nx = vx / dist;
+          const nz = vz / dist;
+          player.x = clamp(player.x + nx * maxStep, bounds.minX, bounds.maxX);
+          player.z = clamp(player.z + nz * maxStep, bounds.minZ, bounds.maxZ);
+          if (Math.abs(nx) > 0.05) player.facing = nx < 0 ? -1 : 1;
+          player.state = 'moving';
+        }
+      } else if (player.attackTargetId !== null) {
+        const target = this.monsters.get(player.attackTargetId);
+        if (!target || target.state === 'dead') {
+          player.attackTargetId = null;
+          player.state = 'idle';
+        } else {
+          const vx = target.x - player.x;
+          const vz = target.z - player.z;
+          const dist = Math.hypot(vx, vz);
+          if (Math.abs(vx) > 0.05) player.facing = vx < 0 ? -1 : 1;
+
+          if (dist <= jobDef.attackRange) {
+            player.state = 'attacking';
+            if (now >= player.nextAutoAttackAt) {
+              player.nextAutoAttackAt = now + player.derived.attackDelayMs;
+              this.combatManager.performAutoAttack(this.ctx, player, target, now);
+            }
+          } else {
+            const stepDist = Math.max(0.01, Math.min(dist - jobDef.attackRange * 0.9, speed * dt));
+            player.x = clamp(player.x + (vx / dist) * stepDist, bounds.minX, bounds.maxX);
+            player.z = clamp(player.z + (vz / dist) * stepDist, bounds.minZ, bounds.maxZ);
+            player.state = 'moving';
+          }
+        }
+      } else {
+        player.state = 'idle';
+      }
+
+      if (now - player.lastRegenAt >= REGEN_INTERVAL_MS) {
+        player.lastRegenAt = now;
+        const hpGain = Math.max(2, Math.floor(player.derived.maxHp * 0.025 * regenMult));
+        const spGain = Math.max(2, Math.floor(player.derived.maxSp * 0.04 * regenMult));
+        const prevHp = player.hp;
+        const prevSp = player.sp;
+        player.hp = Math.min(player.derived.maxHp, player.hp + hpGain);
+        player.sp = Math.min(player.derived.maxSp, player.sp + spGain);
+        if (player.hp !== prevHp || player.sp !== prevSp) {
+          this.callbacks.onSelfUpdate?.(player.socketId, this.toSelfState(player));
+        }
+      }
+
+      // Phase 8: Step-on Warp Portal trigger (with cooldown anti-bounce)
+      if (
+        this.callbacks.onPlayerWarp &&
+        player.state === 'moving' &&
+        now - player.lastWarpAt >= WARP_COOLDOWN_MS
+      ) {
+        for (const portalId of WARP_PORTAL_IDS) {
+          const portal = WARP_PORTALS[portalId];
+          if (portal.fromMapId !== this.mapId) continue;
+          if (distance2D(player, portal) <= portal.radius) {
+            player.lastWarpAt = now;
+            this.callbacks.onPlayerWarp(player, portalId);
+            break;
+          }
+        }
+      }
+    }
+
+    // 5. Monster AI, Mini-Boss AoE Telegraphs & Respawn Announcement
+    this.monsterManager.step(
+      this.monsters,
+      this.players,
+      this.telegraphs,
+      currentField,
+      this.mapId,
+      dt,
+      now,
+      this.rng,
+      {
+        onPlayerHit: (victim, _monster, damage) => {
+          this.combatManager.handlePlayerDamaged(this.ctx, victim, damage);
+        },
+        onDamageEvent: (event) => {
+          this.callbacks.onDamage?.(this.mapId, event);
+        },
+        onMiniBossSpawn: (boss) => {
+          const bossDef = MONSTERS[boss.monsterId];
+          this.announce(
+            'boss_spawn',
+            `👑 บอส ${bossDef.name} ปรากฏตัวใน ${MAPS[this.mapId].name} แล้ว!`,
+            now,
+          );
+        },
+        onBossAoeDetonate: (event) => {
+          this.callbacks.onBossAoeDetonate?.(this.mapId, event);
+        },
+      },
+    );
+
+    // 6. Broadcast 20Hz WorldSnapshot
+    if (this.players.size > 0) {
+      this.callbacks.onSnapshot(this.mapId, this.buildSnapshot(now));
+    }
+  }
+}

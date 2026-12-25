@@ -1,0 +1,23 @@
+# Render Blueprint for RANDOMIZER ONLINE (All-in-One Game Server + Web Client)
+# Deploy at https://dashboard.render.com -> New -> Blueprint -> Connect your GitHub repo.
+services:
+  - type: web
+    name: randomizer-online
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: node server/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: GM_USER_IDS
+        value: ""

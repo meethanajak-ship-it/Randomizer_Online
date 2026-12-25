@@ -1,0 +1,395 @@
+/**
+ * Pure Three.js HD-2D GameEngine Coordinator for RANDOMIZER ONLINE.
+ * 100% decoupled from React: owns the 60 FPS render loop, camera, Raycaster,
+ * and Post-Processing (UnrealBloom + Tilt-Shift DoF), delegating scene geometry,
+ * sprites, entities, and 3D VFX to SceneBuilder, SpriteFactory, EntityRenderer,
+ * and VfxManager.
+ */
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { DEFAULT_MAP_ID, MAPS, clamp, isNpcId, isWarpPortalId } from '@game/shared';
+import type {
+  BossTelegraphSnapshot,
+  FieldEventId,
+  MapId,
+  NpcId,
+  Vec2,
+  WarpPortalId,
+  WorldSnapshot,
+} from '@game/shared';
+import {
+  EntityRenderer,
+  type ProjectedDrop,
+  type ProjectedMonster,
+  type ProjectedNpc,
+  type ProjectedPlayer,
+  type ProjectedPortal,
+  type ScreenPoint,
+} from './EntityRenderer';
+import {
+  buildMapScene,
+  type DayNightMode,
+  type RiftNexusEnvironment,
+} from './SceneBuilder';
+import { SpriteFactory } from './SpriteFactory';
+import { VfxManager } from './VfxManager';
+import { createTiltShiftPass, resizeTiltShiftPass } from './tiltShiftPass';
+
+export type {
+  ProjectedDrop,
+  ProjectedMonster,
+  ProjectedNpc,
+  ProjectedPlayer,
+  ProjectedPortal,
+  ScreenPoint,
+};
+export type { DayNightMode };
+
+export interface GameEngineCallbacks {
+  readonly onMoveTo: (target: Vec2) => void;
+  readonly onAttackTarget: (monsterId: string) => void;
+  readonly onPickupDrop: (dropId: string) => void;
+  readonly onInteractNpc: (npcId: NpcId) => void;
+  readonly onUsePortal?: (portalId: WarpPortalId) => void;
+  readonly onProjectEntities: (
+    players: readonly ProjectedPlayer[],
+    monsters: readonly ProjectedMonster[],
+    drops: readonly ProjectedDrop[],
+    npcs: readonly ProjectedNpc[],
+    portals: readonly ProjectedPortal[],
+  ) => void;
+}
+
+export class GameEngine {
+  private readonly container: HTMLElement;
+  private readonly callbacks: GameEngineCallbacks;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+  private readonly tiltShiftPass: ReturnType<typeof createTiltShiftPass>;
+
+  private environment: RiftNexusEnvironment;
+  private readonly sprites: SpriteFactory;
+  private readonly entities: EntityRenderer;
+  private readonly vfx: VfxManager;
+  private readonly localCharacterId: string;
+  private currentMapId: MapId;
+
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private readonly cameraTarget = new THREE.Vector3(0, 0.8, 0);
+  private readonly baseCameraOffset = new THREE.Vector3(0, 14.5, 17.5);
+  private cameraZoom = 1.0;
+  private dayNightMode: DayNightMode = 'day';
+  private fieldEvent: FieldEventId | null = null;
+
+  private rafId: number | null = null;
+  private lastFrameMs = 0;
+  private elapsedSec = 0;
+  private disposed = false;
+  private serverClockOffsetMs = 0;
+  private activeTelegraphs: readonly BossTelegraphSnapshot[] = [];
+
+  private readonly resizeObserver: ResizeObserver;
+
+  constructor(
+    container: HTMLElement,
+    localCharacterId: string,
+    callbacks: GameEngineCallbacks,
+    initialMapId: MapId = DEFAULT_MAP_ID,
+  ) {
+    this.container = container;
+    this.localCharacterId = localCharacterId;
+    this.callbacks = callbacks;
+    this.currentMapId = initialMapId;
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(width, height);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(38, width / height, 0.5, 160);
+    this.camera.position.copy(this.cameraTarget).add(this.baseCameraOffset);
+    this.camera.lookAt(this.cameraTarget);
+
+    this.environment = buildMapScene(this.scene, initialMapId);
+    this.sprites = new SpriteFactory();
+    this.entities = new EntityRenderer(this.scene, this.sprites, localCharacterId, initialMapId);
+    this.vfx = new VfxManager(this.scene);
+
+    // Post-processing: Render -> UnrealBloom -> Tilt-Shift DoF -> Output
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.55, 0.82);
+    this.composer.addPass(this.bloomPass);
+    this.tiltShiftPass = createTiltShiftPass(width, height);
+    this.composer.addPass(this.tiltShiftPass);
+    this.composer.addPass(new OutputPass());
+
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('wheel', this.handleWheel, { passive: true });
+
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
+
+    this.lastFrameMs = performance.now();
+    this.rafId = window.requestAnimationFrame(this.loop);
+  }
+
+  setDayNightMode(mode: DayNightMode): void {
+    this.dayNightMode = mode;
+  }
+
+  setFieldEvent(fieldEvent: FieldEventId): void {
+    this.fieldEvent = fieldEvent;
+  }
+
+  setSelectedMonster(monsterId: string | null): void {
+    this.entities.setSelectedMonster(monsterId);
+  }
+
+  getNearestDropId(maxRange = 8): string | null {
+    return this.entities.getNearestDropId(this.cameraTarget.x, this.cameraTarget.z, maxRange);
+  }
+
+  getNearbyNpcId(): NpcId | null {
+    return this.entities.getNearbyNpcId(this.cameraTarget.x, this.cameraTarget.z);
+  }
+
+  getNearbyPortalId(): WarpPortalId | null {
+    return this.entities.getNearbyPortalId(this.cameraTarget.x, this.cameraTarget.z);
+  }
+
+  triggerLevelUpPillar(x: number, z: number, kind: 'base' | 'job'): void {
+    this.vfx.spawnLevelUpPillar(x, z, kind);
+  }
+
+  triggerBossAoeExplosion(x: number, z: number, radius: number): void {
+    this.vfx.spawnBossAoeExplosion(x, z, radius);
+  }
+
+  triggerHitFlash(targetId: string, kind: 'damage' | 'crit' | 'heal'): void {
+    this.entities.triggerHitFlash(targetId, kind);
+  }
+
+  projectWorldPoint(x: number, y: number, z: number): ScreenPoint {
+    return this.entities.projectWorldPoint(
+      this.camera,
+      this.container.clientWidth,
+      this.container.clientHeight,
+      x,
+      y,
+      z,
+    );
+  }
+
+  pushSnapshot(snapshot: WorldSnapshot): void {
+    if (snapshot.mapId !== this.currentMapId) {
+      this.currentMapId = snapshot.mapId;
+      this.environment.dispose();
+      this.environment = buildMapScene(this.scene, snapshot.mapId);
+      this.entities.setMap(snapshot.mapId);
+      this.activeTelegraphs = [];
+      this.vfx.syncTelegraphs([], Date.now());
+      const localPlayer = snapshot.players.find((p) => p.id === this.localCharacterId);
+      if (localPlayer) {
+        this.cameraTarget.set(localPlayer.x, 0.8, localPlayer.z);
+      } else {
+        const spawn = MAPS[snapshot.mapId].playerSpawn;
+        this.cameraTarget.set(spawn.x, 0.8, spawn.z);
+      }
+      this.updateCamera();
+    }
+
+    this.fieldEvent = snapshot.field.current;
+    this.serverClockOffsetMs = snapshot.serverTime - Date.now();
+    this.activeTelegraphs = snapshot.telegraphs ?? [];
+    this.entities.pushSnapshot(snapshot);
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height);
+    this.composer.setSize(width, height);
+    this.bloomPass.resolution.set(width, height);
+    resizeTiltShiftPass(this.tiltShiftPass, width, height);
+  }
+
+  private handleWheel = (event: WheelEvent): void => {
+    this.cameraZoom = clamp(this.cameraZoom + event.deltaY * 0.0007, 0.72, 1.35);
+  };
+
+  private handlePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+
+    // 1. Ground drops take top click priority
+    const dropHits = this.raycaster.intersectObjects(this.entities.getDropPickTargets(), false);
+    const firstDrop = dropHits[0];
+    if (firstDrop) {
+      const hitDropId = firstDrop.object.userData['dropId'];
+      if (typeof hitDropId === 'string') {
+        this.callbacks.onPickupDrop(hitDropId);
+        return;
+      }
+    }
+
+    // 2. NPC interaction click
+    const npcHits = this.raycaster.intersectObjects(this.entities.getNpcPickTargets(), false);
+    const firstNpc = npcHits[0];
+    if (firstNpc) {
+      const hitNpcId = firstNpc.object.userData['npcId'];
+      if (isNpcId(hitNpcId)) {
+        this.callbacks.onInteractNpc(hitNpcId);
+        return;
+      }
+    }
+
+    // 3. Monsters click-to-attack
+    const monsterHits = this.raycaster.intersectObjects(this.entities.getMonsterPickTargets(), false);
+    const firstMonster = monsterHits[0];
+    if (firstMonster) {
+      const hitMonsterId = firstMonster.object.userData['monsterId'];
+      if (typeof hitMonsterId === 'string') {
+        this.entities.setSelectedMonster(hitMonsterId);
+        this.callbacks.onAttackTarget(hitMonsterId);
+        return;
+      }
+    }
+
+    // 4. Warp Portals
+    const portalHits = this.raycaster.intersectObjects(this.entities.getPortalPickTargets(), false);
+    const firstPortal = portalHits[0];
+    if (firstPortal) {
+      const hitPortalId = firstPortal.object.userData['portalId'];
+      if (isWarpPortalId(hitPortalId)) {
+        this.callbacks.onUsePortal?.(hitPortalId);
+        return;
+      }
+    }
+
+    // 5. Ground plane click-to-move
+    const hitPoint = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hitPoint)) return;
+
+    const bounds = MAPS[this.currentMapId].bounds;
+    const target: Vec2 = {
+      x: clamp(hitPoint.x, bounds.minX, bounds.maxX),
+      z: clamp(hitPoint.z, bounds.minZ, bounds.maxZ),
+    };
+
+    this.entities.setSelectedMonster(null);
+    this.vfx.showClickMarker(target.x, target.z);
+    this.callbacks.onMoveTo(target);
+  };
+
+  private updateCamera(): void {
+    this.camera.position.set(
+      this.cameraTarget.x + this.baseCameraOffset.x * this.cameraZoom,
+      this.cameraTarget.y + this.baseCameraOffset.y * this.cameraZoom,
+      this.cameraTarget.z + this.baseCameraOffset.z * this.cameraZoom,
+    );
+    this.camera.lookAt(this.cameraTarget);
+  }
+
+  private loop = (nowMs: number): void => {
+    if (this.disposed) return;
+    const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    this.lastFrameMs = nowMs;
+    this.elapsedSec += dt;
+
+    const cameraYaw = Math.atan2(
+      this.camera.position.x - this.cameraTarget.x,
+      this.camera.position.z - this.cameraTarget.z,
+    );
+    const localPos = this.entities.update(nowMs, dt, this.elapsedSec, cameraYaw);
+    if (localPos) {
+      const camLerp = Math.min(1, dt * 8.5);
+      this.cameraTarget.x += (localPos.x - this.cameraTarget.x) * camLerp;
+      this.cameraTarget.z += (localPos.z - this.cameraTarget.z) * camLerp;
+    }
+
+    this.vfx.syncTelegraphs(this.activeTelegraphs, Date.now() + this.serverClockOffsetMs);
+    this.vfx.update(dt);
+    this.updateCamera();
+
+    const bloomStrength = this.environment.update(
+      this.dayNightMode,
+      this.fieldEvent,
+      dt,
+      this.elapsedSec,
+      this.cameraTarget.x,
+      this.cameraTarget.z,
+    );
+    this.bloomPass.strength = bloomStrength;
+
+    this.composer.render();
+
+    const projected = this.entities.projectAll(
+      this.camera,
+      this.container.clientWidth,
+      this.container.clientHeight,
+    );
+    this.callbacks.onProjectEntities(
+      projected.players,
+      projected.monsters,
+      projected.drops,
+      projected.npcs,
+      projected.portals,
+    );
+
+    this.rafId = window.requestAnimationFrame(this.loop);
+  };
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+
+    this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
+
+    this.entities.dispose();
+    this.vfx.dispose();
+    this.environment.dispose();
+    this.sprites.dispose();
+    this.composer.dispose();
+    this.renderer.dispose();
+
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

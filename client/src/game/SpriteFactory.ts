@@ -1,0 +1,496 @@
+/**
+ * SpriteFactory: builds HD-2D pixel-art textures for all 4 jobs and 3 monsters.
+ * Uses procedural HTML5 Canvas placeholders (driven by @game/shared palettes)
+ * and supports drop-in PNG overrides from `client/public/assets/` without
+ * changing EntityRenderer. All textures enforce HD-2D rules:
+ * NearestFilter, generateMipmaps=false, SRGBColorSpace.
+ */
+import * as THREE from 'three';
+import { JOBS, JOB_IDS, MONSTERS, MONSTER_IDS, NPC_IDS } from '@game/shared';
+import type { ItemId, JobId, MonsterId, NpcId } from '@game/shared';
+
+export type JobSpriteFrame = 'idle' | 'walkA' | 'walkB';
+export type MonsterSpriteFrame = 'idle' | 'move';
+
+interface JobSpriteSet {
+  idle: THREE.Texture;
+  walkA: THREE.Texture;
+  walkB: THREE.Texture;
+}
+
+interface MonsterSpriteSet {
+  idle: THREE.Texture;
+  move: THREE.Texture;
+}
+
+/**
+ * Drop-in PNG asset overrides (Art Pass).
+ * Example: `{ samurai: '/assets/sprites/samurai.png' }`
+ */
+const CUSTOM_JOB_SPRITES: Partial<Record<JobId, string>> = {};
+const CUSTOM_MONSTER_SPRITES: Partial<Record<MonsterId, string>> = {};
+
+const GRID_SIZE = 16;
+const PIXEL_SCALE = 8;
+
+const JOB_IDLE_GRIDS: Readonly<Record<JobId, readonly string[]>> = {
+  drifter: [
+    '.....OOOOOO.....',
+    '....OPPPPPPO....',
+    '...OPPPPPPPO....',
+    '...OPOKKKKPO....',
+    '...OPOKOKKPO....',
+    '....OOKKKOO.....',
+    '...OOAAAAAOO....',
+    '..OPPASSSAPPO...',
+    '..OPPSSSSSPPO...',
+    '..OP.SSSSS.PO...',
+    '..O..SSSSS..O...',
+    '.....OO.OO......',
+    '....OSS.SSO.....',
+    '....OSS.SSO.....',
+    '....OOO.OOO.....',
+    '................',
+  ],
+  samurai: [
+    '...O........O...',
+    '..OAO.OOOO.OAO..',
+    '...OAOSSSSOAO...',
+    '....OSSSSSSO....',
+    '....OSKKKKSO....',
+    '....OSKOKKSO....',
+    '...OOPPPPPPOO...',
+    '..OPPPPAAPPPPO..',
+    '..OPPPPPPPO..O..',
+    '..OSPPPPPSO.OAO.',
+    '..O.OSSSSO..OAO.',
+    '....OPO.OPO..O..',
+    '....OSO.OSO.....',
+    '....OSO.OSO.....',
+    '....OOO.OOO.....',
+    '................',
+  ],
+  cybermage: [
+    '.....OOOOOO.....',
+    '....OPPPPPPO....',
+    '...OPPPPPPPO....',
+    '...OSSSSSSSO....',
+    '...OSAAAAASO....',
+    '....OSKKKSO.....',
+    '...OOPPPPPPOO...',
+    '..OPPPAAPPPPO.A.',
+    '..OPPPPPPPPPOAAA',
+    '..OP.PPPPP.PO.A.',
+    '..O..PAAAP..O...',
+    '....OPPPPPO.....',
+    '....OSSSSSO.....',
+    '....OSS.SSO.....',
+    '....OOO.OOO.....',
+    '................',
+  ],
+  gunner: [
+    '....OOOOOOOO....',
+    '...OPPPPPPPPO...',
+    '...OAAAAAAAOO...',
+    '...OSKKKKKKSO...',
+    '...OSKAAAKKSO...',
+    '....OOKKKKOO....',
+    '...OOPPPPPPOO...',
+    '..OPPPSSSSPPPO..',
+    '..OPPSSSSSSOAO..',
+    '..OP.SSSSSOAAAO.',
+    '..O..SSSSS.OOO..',
+    '.....OO.OO......',
+    '....OSS.SSO.....',
+    '....OPP.PPO.....',
+    '....OOO.OOO.....',
+    '................',
+  ],
+};
+
+const MONSTER_GRIDS: Readonly<
+  Record<MonsterId, Readonly<Record<MonsterSpriteFrame, readonly string[]>>>
+> = {
+  pixel_slime: {
+    idle: [
+      '................',
+      '................',
+      '................',
+      '................',
+      '.....OOOOOO.....',
+      '...OOPPPPPPOO...',
+      '..OPPAAPPPPPPO..',
+      '..OPPAPPPPPPPO..',
+      '.OPPPPPPPPPPPPO.',
+      '.OPPPOOPPPPOOPO.',
+      '.OPPPOOPPPPOOPO.',
+      '.OPPPPPPPPPPPPO.',
+      '.OSSPPPPPPPPSSO.',
+      '..OSSSSSSSSSSO..',
+      '...OOOOOOOOOO...',
+      '................',
+    ],
+    move: [
+      '................',
+      '................',
+      '.....OOOOOO.....',
+      '...OOPPPPPPOO...',
+      '..OPPAAPPPPPPO..',
+      '..OPPAPPPPPPPO..',
+      '..OPPPPPPPPPPO..',
+      '..OPPOOPPPOOPO..',
+      '..OPPOOPPPOOPO..',
+      '..OPPPPPPPPPPO..',
+      '..OSPPPPPPPPSO..',
+      '...OSSSSSSSSO...',
+      '....OOOOOOOO....',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  mecha_wolf: {
+    idle: [
+      '................',
+      '...........OO...',
+      '..........OPO...',
+      '.........OPPSO..',
+      '...OOOOOOPPPPSO.',
+      '..OPPPPPPPPAAPO.',
+      '.OPSSSSPPPPPPPOO',
+      '.OPPPPPPPPPPPPO.',
+      '.OPPPSSSSSPPPPO.',
+      '.OOPPSSSSSPPOO..',
+      '..OPO.OOO.OPO...',
+      '..OSO.....OSO...',
+      '..OSO.....OSO...',
+      '..OOO.....OOO...',
+      '................',
+      '................',
+    ],
+    move: [
+      '................',
+      '..........OO....',
+      '.........OPO....',
+      '........OPPSO...',
+      '..OOOOOOPPPPSO..',
+      '.OPPPPPPPPAAPO..',
+      'OPSSSSPPPPPPPOO.',
+      'OPPPPPPPPPPPPO..',
+      '.OPPPSSSSSPPPO..',
+      '..OPPSSSSSPPO...',
+      '.OPO..OOO..OPO..',
+      'OSO........OSO..',
+      'OOO........OOO..',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  oni_overlord: {
+    idle: [
+      '..O..........O..',
+      '.OAO..OOOO..OAO.',
+      '..OAOOPPPPOOAO..',
+      '...OOPPPPPPOO...',
+      '..OPPOAOOAOPPO..',
+      '..OPPPWWWWPPPO..',
+      '..OOPPPPPPPPOO.A',
+      '.OPPPSSSSSSPPPOA',
+      '.OPPPSSAASSPPPAA',
+      '.OP..SSSSSS.POOA',
+      '.O..OSSSSSSO..O.',
+      '....OPOOOOOPO...',
+      '...OPSO..OSPO...',
+      '...OSSO..OSSO...',
+      '...OOOO..OOOO...',
+      '................',
+    ],
+    move: [
+      '..O..........O.A',
+      '.OAO..OOOO..OAOA',
+      '..OAOOPPPPOOAOAA',
+      '...OOPPPPPPOO.OA',
+      '..OPPOAOOAOPPO.O',
+      '..OPPPWWWWPPPO..',
+      '..OOPPPPPPPPOO..',
+      '.OPPPSSSSSSPPPO.',
+      '.OPPPSSAASSPPPO.',
+      '.OP..SSSSSS..PO.',
+      '.O..OSSSSSSO..O.',
+      '...OPO.OO.OPO...',
+      '..OPSO....OSPO..',
+      '..OOOO....OOOO..',
+      '................',
+      '................',
+    ],
+  },
+};
+
+function configureHd2dTexture<T extends THREE.Texture>(tex: T): T {
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildWalkGrid(idle: readonly string[], stride: 'A' | 'B'): readonly string[] {
+  const upper = idle.slice(1, 12);
+  const legA = [
+    '...OSS...SSO....',
+    '..OSS.....SSO...',
+    '..OOO.....OOO...',
+    '................',
+    '................',
+  ];
+  const legB = [
+    '.....OSSSSO.....',
+    '....OSS..SSO....',
+    '....OOO..OOO....',
+    '................',
+    '................',
+  ];
+  const topPad = stride === 'A' ? '................' : (idle[0] ?? '................');
+  return [topPad, ...upper.slice(0, 10), ...(stride === 'A' ? legA : legB)];
+}
+
+function renderGrid(
+  grid: readonly string[],
+  palette: { readonly primary: string; readonly secondary: string; readonly accent: string },
+  includeSkin: boolean,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = GRID_SIZE * PIXEL_SCALE;
+  canvas.height = GRID_SIZE * PIXEL_SCALE;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const colorMap: Readonly<Record<string, string>> = {
+      O: '#11131d',
+      P: palette.primary,
+      S: palette.secondary,
+      A: palette.accent,
+      W: '#ffffff',
+      ...(includeSkin ? { K: '#f2c8a2' } : {}),
+    };
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    for (let y = 0; y < grid.length; y += 1) {
+      const row = grid[y];
+      if (!row) continue;
+      for (let x = 0; x < row.length; x += 1) {
+        const code = row[x];
+        if (!code || code === '.') continue;
+        const color = colorMap[code];
+        if (!color) continue;
+        ctx.fillStyle = color;
+        ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, PIXEL_SCALE, PIXEL_SCALE);
+      }
+    }
+  }
+
+  return configureHd2dTexture(new THREE.CanvasTexture(canvas));
+}
+
+const NPC_GRIDS: Readonly<Record<NpcId, readonly string[]>> = {
+  npc_rift_merchant: [
+    '....OOOOOOOO....',
+    '...OAAAAAAAOO...',
+    '..OAPPPPPPPPAO..',
+    '...OSSSSSSSSO...',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO....',
+    '..OOAAPPPPAAOO..',
+    '.OPPPAAWWAAAPPO.',
+    '.OPPPAPPPPAPPPO.',
+    '.OP.OPPPPPPO.PO.',
+    '.O..OSSSSSSO..O.',
+    '....OPO..OPO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+};
+
+function drawGearOverlay(
+  ctx: CanvasRenderingContext2D,
+  weapon: ItemId | null,
+  armor: ItemId | null,
+): void {
+  const px = (x: number, y: number, w: number, h: number, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, w * PIXEL_SCALE, h * PIXEL_SCALE);
+  };
+
+  // Armor layer over torso & shoulders
+  if (armor === 'samurai_armor') {
+    px(3, 6, 10, 1, '#f5c542'); // gold collar/shoulders
+    px(2, 7, 3, 2, '#c82333'); // left crimson pauldron
+    px(11, 7, 3, 2, '#c82333'); // right crimson pauldron
+    px(4, 7, 8, 4, '#a61c2b'); // crimson cuirass
+    px(5, 8, 6, 1, '#f5c542'); // gold chest trim
+    px(5, 10, 6, 1, '#f5c542'); // gold belt
+  } else if (armor === 'cyber_cloak') {
+    px(3, 6, 10, 1, '#38f6ff'); // neon cyan collar
+    px(2, 7, 12, 5, '#4c1d95'); // deep cyber cloak
+    px(2, 7, 1, 5, '#38f6ff'); // left cyan trim
+    px(13, 7, 1, 5, '#e879f9'); // right magenta trim
+    px(6, 8, 4, 2, '#22d3ee'); // chest holo emblem
+  }
+
+  // Weapon layer on right hand
+  if (weapon === 'laser_katana') {
+    px(12, 9, 2, 1, '#f5c542'); // gold guard
+    px(13, 2, 1, 7, '#ff3b5c'); // glowing crimson plasma blade
+    px(14, 1, 1, 7, '#ffe4e6'); // bright core edge
+  } else if (weapon === 'plasma_staff') {
+    px(13, 3, 1, 10, '#38bdf8'); // metallic staff shaft
+    px(12, 1, 3, 3, '#e879f9'); // glowing plasma orb
+    px(13, 2, 1, 1, '#ffffff'); // bright orb core
+  } else if (weapon === 'neon_blaster') {
+    px(11, 8, 5, 2, '#22d3ee'); // neon cyan rail barrel
+    px(12, 7, 3, 1, '#fde047'); // yellow energy rail
+    px(11, 10, 2, 2, '#1e293b'); // grip
+  }
+}
+
+export class SpriteFactory {
+  private readonly jobs: Record<JobId, JobSpriteSet>;
+  private readonly monsters: Record<MonsterId, MonsterSpriteSet>;
+  private readonly npcs: Record<NpcId, THREE.Texture>;
+  private readonly equippedCache = new Map<string, THREE.CanvasTexture>();
+  private readonly loader = new THREE.TextureLoader();
+  private readonly extraTextures: THREE.Texture[] = [];
+
+  constructor() {
+    const jobMap = {} as Record<JobId, JobSpriteSet>;
+    for (const jobId of JOB_IDS) {
+      const idleGrid = JOB_IDLE_GRIDS[jobId];
+      const pal = JOBS[jobId].palette;
+      const set: JobSpriteSet = {
+        idle: renderGrid(idleGrid, pal, true),
+        walkA: renderGrid(buildWalkGrid(idleGrid, 'A'), pal, true),
+        walkB: renderGrid(buildWalkGrid(idleGrid, 'B'), pal, true),
+      };
+      jobMap[jobId] = set;
+
+      const customUrl = CUSTOM_JOB_SPRITES[jobId];
+      if (customUrl) {
+        this.loader.load(customUrl, (tex) => {
+          configureHd2dTexture(tex);
+          this.extraTextures.push(tex);
+          set.idle = tex;
+          set.walkA = tex;
+          set.walkB = tex;
+        });
+      }
+    }
+    this.jobs = jobMap;
+
+    const monMap = {} as Record<MonsterId, MonsterSpriteSet>;
+    for (const monsterId of MONSTER_IDS) {
+      const frames = MONSTER_GRIDS[monsterId];
+      const pal = MONSTERS[monsterId].palette;
+      const set: MonsterSpriteSet = {
+        idle: renderGrid(frames.idle, pal, false),
+        move: renderGrid(frames.move, pal, false),
+      };
+      monMap[monsterId] = set;
+
+      const customUrl = CUSTOM_MONSTER_SPRITES[monsterId];
+      if (customUrl) {
+        this.loader.load(customUrl, (tex) => {
+          configureHd2dTexture(tex);
+          this.extraTextures.push(tex);
+          set.idle = tex;
+          set.move = tex;
+        });
+      }
+    }
+    this.monsters = monMap;
+
+    const npcMap = {} as Record<NpcId, THREE.Texture>;
+    for (const npcId of NPC_IDS) {
+      npcMap[npcId] = renderGrid(
+        NPC_GRIDS[npcId],
+        { primary: '#6d28d9', secondary: '#1e1b4b', accent: '#fbbf24' },
+        true,
+      );
+    }
+    this.npcs = npcMap;
+  }
+
+  getJobTexture(job: JobId, frame: JobSpriteFrame): THREE.Texture {
+    return this.jobs[job][frame];
+  }
+
+  /**
+   * Returns a cached HD-2D sprite texture with equipped weapon and/or armor
+   * visually rendered onto the character.
+   */
+  getEquippedJobTexture(
+    job: JobId,
+    frame: JobSpriteFrame,
+    weapon: ItemId | null,
+    armor: ItemId | null,
+  ): THREE.Texture {
+    if (weapon === null && armor === null) {
+      return this.jobs[job][frame];
+    }
+
+    const key = `${job}|${frame}|${weapon ?? 'none'}|${armor ?? 'none'}`;
+    const cached = this.equippedCache.get(key);
+    if (cached) return cached;
+
+    const baseGrid =
+      frame === 'idle'
+        ? JOB_IDLE_GRIDS[job]
+        : buildWalkGrid(JOB_IDLE_GRIDS[job], frame === 'walkA' ? 'A' : 'B');
+    const baseTex = renderGrid(baseGrid, JOBS[job].palette, true);
+    const canvas = baseTex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      drawGearOverlay(ctx, weapon, armor);
+    }
+    baseTex.needsUpdate = true;
+    this.equippedCache.set(key, baseTex);
+    return baseTex;
+  }
+
+  getMonsterTexture(monsterId: MonsterId, frame: MonsterSpriteFrame): THREE.Texture {
+    return this.monsters[monsterId][frame];
+  }
+
+  getNpcTexture(npcId: NpcId): THREE.Texture {
+    return this.npcs[npcId];
+  }
+
+  dispose(): void {
+    for (const jobId of JOB_IDS) {
+      this.jobs[jobId].idle.dispose();
+      this.jobs[jobId].walkA.dispose();
+      this.jobs[jobId].walkB.dispose();
+    }
+    for (const monsterId of MONSTER_IDS) {
+      this.monsters[monsterId].idle.dispose();
+      this.monsters[monsterId].move.dispose();
+    }
+    for (const npcId of NPC_IDS) {
+      this.npcs[npcId].dispose();
+    }
+    for (const tex of this.equippedCache.values()) {
+      tex.dispose();
+    }
+    this.equippedCache.clear();
+    for (const tex of this.extraTextures) {
+      tex.dispose();
+    }
+    this.extraTextures.length = 0;
+  }
+}

@@ -1,0 +1,396 @@
+import {
+  AFFIXES,
+  AFFIX_TIER_COLORS,
+  DEATH_EXP_PENALTY,
+  DEFAULT_MAP_ID,
+  GAME_TITLE,
+  JOBS,
+  MAPS,
+  MONSTERS,
+  MUTATIONS,
+} from '@game/shared';
+import type {
+  FieldEventId,
+  FieldState,
+  MonsterId,
+  MonsterResist,
+  MutationType,
+  SelfState,
+  WorldAnnouncement,
+} from '@game/shared';
+import type { DayNightMode } from '../game/GameEngine';
+import { FieldEventBanner } from './FieldEventBanner';
+import { PixelAvatar } from './PixelAvatar';
+
+export interface TargetMonsterInfo {
+  readonly id: string;
+  readonly monsterId: MonsterId;
+  readonly mutation: MutationType;
+  readonly resist: MonsterResist;
+  readonly hp: number;
+  readonly maxHp: number;
+}
+
+export interface LevelUpBannerState {
+  readonly kind: 'base' | 'job';
+  readonly level: number;
+}
+
+interface HudOverlayProps {
+  readonly selfState: SelfState;
+  readonly onlineInMap: number;
+  readonly monsterCount: number;
+  readonly dayNight: DayNightMode;
+  readonly muted: boolean;
+  readonly fieldState: FieldState | null;
+  readonly approxServerNow: number;
+  readonly shiftAnnouncement: FieldEventId | null;
+  readonly worldAnnouncement: WorldAnnouncement | null;
+  readonly levelUpBanner: LevelUpBannerState | null;
+  readonly selectedMonster: TargetMonsterInfo | null;
+  readonly notice: string | null;
+  readonly onToggleDayNight: () => void;
+  readonly onToggleMute: () => void;
+  readonly onOpenStatus: () => void;
+  readonly onOpenInventory: () => void;
+  readonly onOpenSkillTree: () => void;
+  readonly onChangeCharacter: () => void;
+  readonly onLogout: () => void;
+  readonly onRespawn: () => void;
+}
+
+const MUTATION_BADGE_CLASS: Readonly<Record<Exclude<MutationType, 'none'>, string>> = {
+  golden: 'bg-amber-400/90 text-slate-950',
+  giant: 'bg-sky-400/90 text-slate-950',
+  berserk: 'bg-rose-500/90 text-white',
+  chaos: 'bg-fuchsia-500/90 text-white',
+};
+
+export function HudOverlay({
+  selfState,
+  onlineInMap,
+  monsterCount,
+  dayNight,
+  muted,
+  fieldState,
+  approxServerNow,
+  shiftAnnouncement,
+  worldAnnouncement,
+  levelUpBanner,
+  selectedMonster,
+  notice,
+  onToggleDayNight,
+  onToggleMute,
+  onOpenStatus,
+  onOpenInventory,
+  onOpenSkillTree,
+  onChangeCharacter,
+  onLogout,
+  onRespawn,
+}: HudOverlayProps) {
+  const job = JOBS[selfState.job];
+  const map = MAPS[selfState.mapId ?? DEFAULT_MAP_ID];
+  const hpPct = Math.min(100, Math.round((selfState.hp / Math.max(1, selfState.derived.maxHp)) * 100));
+  const spPct = Math.min(100, Math.round((selfState.sp / Math.max(1, selfState.derived.maxSp)) * 100));
+  const baseExpPct =
+    selfState.baseExpToNext > 0
+      ? Math.min(100, Math.round((selfState.baseExp / selfState.baseExpToNext) * 100))
+      : 100;
+  const jobExpPct =
+    selfState.jobExpToNext > 0
+      ? Math.min(100, Math.round((selfState.jobExp / selfState.jobExpToNext) * 100))
+      : 100;
+  const hasStatusAlert = selfState.statusPoints > 0 || selfState.pendingAffix !== null;
+
+  return (
+    <>
+      {/* Top-Center: Chaos Field Shift Banner + Target Frame */}
+      <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-md px-4">
+        <FieldEventBanner
+          fieldState={fieldState}
+          approxServerNow={approxServerNow}
+          announcement={shiftAnnouncement}
+        />
+
+        {selectedMonster && (
+          <div className="pointer-events-auto w-80 rounded-xl border border-rose-500/50 bg-slate-950/85 backdrop-blur-md px-3.5 py-2 shadow-xl">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-black text-white truncate">
+                  {MONSTERS[selectedMonster.monsterId].name}
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  LV.{MONSTERS[selectedMonster.monsterId].level}
+                </span>
+                {selectedMonster.mutation !== 'none' && (
+                  <span
+                    className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase ${
+                      MUTATION_BADGE_CLASS[selectedMonster.mutation]
+                    }`}
+                  >
+                    {MUTATIONS[selectedMonster.mutation].name}
+                  </span>
+                )}
+              </div>
+              <span className="font-mono text-[11px] font-bold text-rose-200 shrink-0">
+                {selectedMonster.hp} / {selectedMonster.maxHp}
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-100"
+                style={{
+                  width: `${Math.min(100, Math.round((selectedMonster.hp / Math.max(1, selectedMonster.maxHp)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Map-Wide Boss / Server-Wide Legendary Announcement Banner */}
+      {worldAnnouncement && (
+        <div className="pointer-events-none fixed inset-x-0 top-24 z-30 flex justify-center px-4">
+          {worldAnnouncement.kind === 'legendary_affix' ? (
+            <div className="rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-950/95 via-fuchsia-950/95 to-amber-950/95 backdrop-blur-md px-7 py-3 text-center shadow-[0_0_45px_rgba(251,191,36,0.65)] animate-pulse">
+              <div className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
+                🌟 LEGENDARY CHAOS AFFIX 🌟
+              </div>
+              <div className="mt-0.5 text-base font-black text-white drop-shadow">
+                {worldAnnouncement.message}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl border-2 border-amber-400/80 bg-slate-950/92 backdrop-blur-md px-6 py-2.5 text-center shadow-[0_0_32px_rgba(251,191,36,0.45)]">
+              <div className="text-sm font-black text-amber-200">{worldAnnouncement.message}</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Level Up Toast */}
+      {levelUpBanner && (
+        <div className="pointer-events-none fixed inset-x-0 top-44 z-30 flex justify-center px-4">
+          <div
+            className={`rounded-2xl border-2 bg-slate-950/90 backdrop-blur-md px-7 py-3 text-center shadow-2xl ${
+              levelUpBanner.kind === 'base'
+                ? 'border-amber-300 text-amber-200 shadow-[0_0_40px_rgba(251,191,36,0.5)]'
+                : 'border-cyan-300 text-cyan-200 shadow-[0_0_40px_rgba(56,189,248,0.5)]'
+            }`}
+          >
+            <div className="text-lg font-black tracking-wider">
+              {levelUpBanner.kind === 'base' ? '✨ BASE LEVEL UP! ✨' : '⚡ JOB LEVEL UP! ⚡'}
+            </div>
+            <div className="text-xs font-bold text-white mt-0.5">
+              {levelUpBanner.kind === 'base'
+                ? `Base LV ${levelUpBanner.level} • ฟื้นฟู HP/SP เต็ม + ได้รับ Status Points!`
+                : `Job LV ${levelUpBanner.level} • ได้รับ Skill Point +1!`}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top-Left Character HUD */}
+      <aside className="pointer-events-auto absolute top-4 left-4 z-20 w-72 rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md p-3.5 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div
+            className="rounded-xl p-1.5 border border-white/10 shrink-0"
+            style={{ backgroundColor: `${job.palette.primary}30` }}
+          >
+            <PixelAvatar job={selfState.job} size={46} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-black text-white truncate flex items-center gap-1">
+                {selfState.isGm && (
+                  <span className="rounded bg-amber-400 px-1 py-0.2 text-[9px] font-black text-slate-950 shrink-0">
+                    GM
+                  </span>
+                )}
+                <span className="truncate">{selfState.name}</span>
+              </h2>
+              <span className="rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 shrink-0">
+                {selfState.gold.toLocaleString()} G
+              </span>
+            </div>
+            <div className="text-[11px] text-cyan-300 truncate">
+              {job.name} • Base LV {selfState.baseLevel} / Job LV {selfState.jobLevel}
+            </div>
+            {selfState.chaosAffix ? (
+              <div
+                className="text-[10px] font-bold truncate"
+                style={{ color: AFFIX_TIER_COLORS[selfState.chaosAffix.tier] }}
+              >
+                🎲 {AFFIXES[selfState.chaosAffix.affixId].name} ({selfState.chaosAffix.tier})
+              </div>
+            ) : (
+              <div className="text-[10px] text-slate-400 font-mono">
+                ASPD {selfState.derived.aspd} • CRIT {selfState.derived.crit}%
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-2.5 space-y-1.5">
+          <div>
+            <div className="flex justify-between text-[10px] font-bold">
+              <span className="text-emerald-300">HP</span>
+              <span className="font-mono text-slate-200">
+                {selfState.hp} / {selfState.derived.maxHp}
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full bg-emerald-500 transition-all" style={{ width: `${hpPct}%` }} />
+            </div>
+          </div>
+          <div>
+            <div className="flex justify-between text-[10px] font-bold">
+              <span className="text-sky-300">SP</span>
+              <span className="font-mono text-slate-200">
+                {selfState.sp} / {selfState.derived.maxSp}
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full bg-sky-500 transition-all" style={{ width: `${spPct}%` }} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <div>
+              <div className="flex justify-between text-[9px] text-amber-200">
+                <span>Base EXP</span>
+                <span>{baseExpPct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full bg-amber-400 transition-all" style={{ width: `${baseExpPct}%` }} />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-[9px] text-cyan-200">
+                <span>Job EXP</span>
+                <span>{jobExpPct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full bg-cyan-400 transition-all" style={{ width: `${jobExpPct}%` }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenStatus}
+            className="relative rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 py-1.5 text-[10px] font-black text-fuchsia-200 hover:bg-fuchsia-500/25 transition cursor-pointer flex items-center justify-center gap-1"
+          >
+            <span>Status [C]</span>
+            {hasStatusAlert && (
+              <span className="inline-flex h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSkillTree}
+            className="relative rounded-xl border border-amber-400/50 bg-amber-500/15 py-1.5 text-[10px] font-black text-amber-200 hover:bg-amber-500/25 transition cursor-pointer flex items-center justify-center gap-1"
+          >
+            <span>Skill [K]</span>
+            {selfState.skillPoints > 0 && (
+              <span className="inline-flex h-2 w-2 rounded-full bg-cyan-300 animate-ping" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenInventory}
+            className="rounded-xl border border-cyan-400/50 bg-cyan-500/15 py-1.5 text-[10px] font-black text-cyan-200 hover:bg-cyan-500/25 transition cursor-pointer"
+          >
+            กระเป๋า [I]
+          </button>
+        </div>
+      </aside>
+
+      {/* Top-Right Map Info, Audio, Day/Night & Actions */}
+      <aside className="pointer-events-auto absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
+        <div className="rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md px-4 py-2.5 shadow-xl flex items-center gap-2.5 flex-wrap justify-end">
+          <div className="text-right">
+            <div className="text-xs font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300">
+              {GAME_TITLE}
+            </div>
+            <div className="text-[11px] text-slate-300">
+              {map.name} • <span className="text-emerald-300">{onlineInMap} ออนไลน์</span> •{' '}
+              <span className="text-rose-300">{monsterCount} มอน</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'เปิดเสียง SFX' : 'ปิดเสียง SFX'}
+            title="เปิด/ปิดเสียง SFX [M]"
+            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+              muted
+                ? 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+            }`}
+          >
+            {muted ? '🔇 ปิดเสียง' : '🔊 เสียง'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleDayNight}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+              dayNight === 'day'
+                ? 'border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                : 'border-indigo-400/50 bg-indigo-500/25 text-indigo-200 hover:bg-indigo-500/35'
+            }`}
+          >
+            {dayNight === 'day' ? '☀️ กลางวัน' : '🌙 กลางคืน'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onChangeCharacter}
+            className="rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
+          >
+            เปลี่ยนตัวละคร
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-rose-500/50 hover:text-rose-200 cursor-pointer"
+          >
+            ออก
+          </button>
+        </div>
+
+        {notice && (
+          <div className="rounded-xl border border-amber-400/50 bg-slate-950/90 px-3.5 py-2 text-xs font-semibold text-amber-200 shadow-lg">
+            {notice}
+          </div>
+        )}
+      </aside>
+
+      {/* Death / Respawn Modal */}
+      {selfState.hp <= 0 && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="max-w-sm w-full rounded-2xl border border-rose-500/50 bg-slate-950/95 p-6 text-center shadow-2xl">
+            <h2 className="text-2xl font-black text-rose-400">คุณพ่ายแพ้ในการต่อสู้</h2>
+            <p className="mt-2 text-sm text-slate-300">
+              สูญเสีย Base EXP {Math.round(DEATH_EXP_PENALTY * 100)}% (ไม่ลดเลเวล)
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              กดปุ่มด้านล่างเพื่อฟื้นคืนชีพที่ลาน Rift Nexus (HP 50%) พร้อม Auto-Save
+            </p>
+            <button
+              type="button"
+              onClick={onRespawn}
+              className="mt-5 w-full rounded-xl bg-gradient-to-r from-amber-500 via-fuchsia-600 to-cyan-600 py-3 text-sm font-black text-white shadow hover:brightness-110 cursor-pointer"
+            >
+              ฟื้นคืนชีพที่ Rift Nexus
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -8,8 +8,10 @@ import {
   AUTO_SAVE_INTERVAL_MS,
   CHAT_MAX_LENGTH,
   CHAT_RATE_LIMIT_MS,
+  DEFAULT_LIFE_SKILLS,
   DEFAULT_MAP_ID,
   FIELD_EVENTS,
+  GATHER_RANGE,
   HOTBAR_SLOT_COUNT,
   ITEMS,
   JOBS,
@@ -17,6 +19,7 @@ import {
   MAX_BASE_LEVEL,
   MAX_JOB_LEVEL,
   MONSTERS,
+  MOUNTS,
   MUTATIONS,
   PICKUP_RANGE,
   RIFT_ANOMALIES,
@@ -38,6 +41,7 @@ import type {
   AffixChoice,
   BossTelegraphSnapshot,
   ChaosAffix,
+  CraftRecipeId,
   DiceResult,
   EquippedVisuals,
   FieldEventId,
@@ -50,12 +54,14 @@ import type {
   MapId,
   MonsterId,
   MonsterSnapshot,
+  MountId,
   MoveDirIntent,
   MutationType,
   PartyState,
   PlayerSnapshot,
   QuestId,
   QuestProgressMap,
+  ResourceNodeSnapshot,
   RiftAnomalyId,
   RiftRewardItem,
   RiftStatusSnapshot,
@@ -74,6 +80,7 @@ import { ChaosDiceService } from './chaosDiceService.js';
 import type { CharacterPersistPayload } from './characterService.js';
 import { CombatManager } from './combatManager.js';
 import { FieldEventManager } from './fieldEventManager.js';
+import { GatheringManager } from './gatheringManager.js';
 import { LootManager } from './lootManager.js';
 import { MonsterManager } from './monsterManager.js';
 import { PartyManager } from './partyManager.js';
@@ -86,6 +93,7 @@ import type {
   WorldDrop,
   WorldMonster,
   WorldPlayer,
+  WorldResourceNode,
   WorldTelegraph,
 } from './worldTypes.js';
 
@@ -97,10 +105,12 @@ export class GameLoop {
   private readonly monsters: Map<string, WorldMonster>;
   private readonly drops = new Map<string, WorldDrop>();
   private readonly telegraphs = new Map<string, WorldTelegraph>();
+  private readonly resourceNodes: Map<string, WorldResourceNode>;
   private readonly callbacks: WorldCallbacks;
   private readonly rng: Rng;
 
   private readonly monsterManager = new MonsterManager();
+  private readonly gatheringManager = new GatheringManager();
   private readonly lootManager = new LootManager();
   private readonly combatManager = new CombatManager(this.lootManager);
   private readonly fieldEventManager: FieldEventManager;
@@ -137,6 +147,7 @@ export class GameLoop {
     this.lastAutoSaveAt = now;
     this.fieldEventManager = new FieldEventManager(this.rng, now);
     this.monsters = this.monsterManager.spawnInitialMonsters(this.mapId, this.rng, now);
+    this.resourceNodes = this.gatheringManager.spawnMapNodes(this.mapId);
 
     this.ctx = {
       mapId: this.mapId,
@@ -144,6 +155,7 @@ export class GameLoop {
       monsters: this.monsters,
       drops: this.drops,
       telegraphs: this.telegraphs,
+      resourceNodes: this.resourceNodes,
       rng: this.rng,
       callbacks: this.callbacks,
       getFieldState: () => this.fieldEventManager.getState(),
@@ -293,6 +305,8 @@ export class GameLoop {
       skillPoints: player.skillPoints,
       skillLevels: { ...player.skillLevels },
       questProgress: this.cloneQuestProgress(player.questProgress),
+      lifeSkills: { ...player.lifeSkills },
+      activeMount: player.activeMount,
       stats: { ...player.stats },
       derived: player.derived,
       hp: player.hp,
@@ -322,6 +336,8 @@ export class GameLoop {
       skillPoints: player.skillPoints,
       skillLevels: { ...player.skillLevels },
       questProgress: this.cloneQuestProgress(player.questProgress),
+      lifeSkills: { ...player.lifeSkills },
+      activeMount: player.activeMount,
       stats: { ...player.stats },
       hp: player.hp,
       sp: player.sp,
@@ -358,6 +374,8 @@ export class GameLoop {
       skillPoints: selfState.skillPoints,
       skillLevels: { ...selfState.skillLevels },
       questProgress: this.cloneQuestProgress(selfState.questProgress ?? {}),
+      lifeSkills: { ...(selfState.lifeSkills ?? DEFAULT_LIFE_SKILLS) },
+      activeMount: selfState.activeMount ?? null,
       isGm: selfState.isGm,
       stats: { ...selfState.stats },
       derived: selfState.derived,
@@ -377,9 +395,11 @@ export class GameLoop {
       moveDir: { dx: 0, dz: 0 },
       attackTargetId: null,
       pickupTargetId: null,
+      gatherTargetId: null,
       nextAutoAttackAt: now,
       nextItemUseAt: now,
       activeCast: null,
+      activeGather: null,
       partyId: options?.partyId ?? null,
       lastWarpAt: options?.lastWarpAt ?? 0,
       lastRegenAt: now,
@@ -419,6 +439,7 @@ export class GameLoop {
     if (!Number.isFinite(target.x) || !Number.isFinite(target.z)) return false;
 
     this.combatManager.cancelCast(this.ctx, player);
+    this.gatheringManager.cancelGather(this.ctx, player);
     player.attackTargetId = null;
     player.pickupTargetId = null;
     const bounds = MAPS[this.mapId].bounds;
@@ -437,6 +458,7 @@ export class GameLoop {
     player.moveDir = { dx: dir.dx, dz: dir.dz };
     if (dir.dx !== 0 || dir.dz !== 0) {
       this.combatManager.cancelCast(this.ctx, player);
+      this.gatheringManager.cancelGather(this.ctx, player);
       player.moveTarget = null;
       player.attackTargetId = null;
       player.pickupTargetId = null;
@@ -450,6 +472,11 @@ export class GameLoop {
     const monster = this.monsters.get(monsterId);
     if (!monster || monster.state === 'dead') return false;
 
+    this.gatheringManager.cancelGather(this.ctx, player);
+    if (player.activeMount !== null) {
+      player.activeMount = null;
+      this.callbacks.onSelfUpdate?.(player.socketId, this.toSelfState(player));
+    }
     player.attackTargetId = monsterId;
     player.pickupTargetId = null;
     player.moveTarget = null;
@@ -472,7 +499,43 @@ export class GameLoop {
   ): boolean {
     const player = this.players.get(characterId);
     if (!player) return false;
+    this.gatheringManager.cancelGather(this.ctx, player);
+    if (player.activeMount !== null) {
+      player.activeMount = null;
+      this.callbacks.onSelfUpdate?.(player.socketId, this.toSelfState(player));
+    }
     return this.combatManager.useSkill(this.ctx, player, skillId, requestedTargetId, now);
+  }
+
+  startGather(characterId: string, nodeId: string, now: number = Date.now()): boolean {
+    const player = this.players.get(characterId);
+    if (!player) return false;
+    return this.gatheringManager.requestGather(
+      this.ctx,
+      player,
+      nodeId,
+      (p) => this.combatManager.cancelCast(this.ctx, p),
+      now,
+    );
+  }
+
+  craftItem(characterId: string, recipeId: CraftRecipeId): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.gatheringManager.craftItem(this.ctx, player, recipeId);
+  }
+
+  toggleMount(
+    characterId: string,
+    mountId?: MountId | null,
+  ): AckResult<{ activeMount: MountId | null }> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.gatheringManager.toggleMount(this.ctx, player, mountId);
+  }
+
+  getResourceNodes(): ReadonlyMap<string, WorldResourceNode> {
+    return this.resourceNodes;
   }
 
   useItem(characterId: string, itemId: ItemId, now: number = Date.now()): boolean {
@@ -919,6 +982,7 @@ export class GameLoop {
         castEndsAt: p.activeCast?.endsAt ?? null,
         affixTier: p.chaosAffix?.tier ?? null,
         equippedVisuals: this.computeEquippedVisuals(p),
+        mountId: p.activeMount,
         partyId: p.partyId,
         isGm: p.isGm,
       });
@@ -962,6 +1026,11 @@ export class GameLoop {
       });
     }
 
+    const resourceNodes: ResourceNodeSnapshot[] = [];
+    for (const node of this.resourceNodes.values()) {
+      resourceNodes.push(this.gatheringManager.toSnapshot(node));
+    }
+
     return {
       tick: this.tickCount,
       serverTime: now,
@@ -972,6 +1041,7 @@ export class GameLoop {
       telegraphs,
       field: this.fieldEventManager.getState(),
       rift: this.riftStatusProvider ? this.riftStatusProvider() : null,
+      resourceNodes,
     };
   }
 
@@ -984,8 +1054,9 @@ export class GameLoop {
     // 1. Chaos Field Shift (every 5 minutes)
     this.fieldEventManager.step(this.ctx, now);
 
-    // 2. Expire old ground drops (60s) & stale party invites
+    // 2. Expire old ground drops (60s), respawn resource nodes & prune stale party invites
     this.lootManager.expireDrops(this.ctx, now);
+    this.gatheringManager.stepRespawns(this.resourceNodes, now);
     if (this.tickCount % 20 === 0) {
       this.partyManager.pruneExpiredInvites(now);
     }
@@ -1017,8 +1088,18 @@ export class GameLoop {
         continue;
       }
 
+      if (player.activeGather !== null) {
+        if (now >= player.activeGather.endsAt) {
+          this.gatheringManager.completeGather(this.ctx, player, now);
+        } else {
+          player.state = 'casting';
+        }
+        continue;
+      }
+
       const jobDef = JOBS[player.job];
-      const speed = jobDef.moveSpeed;
+      const mountMult = player.activeMount ? MOUNTS[player.activeMount].speedMultiplier : 1;
+      const speed = jobDef.moveSpeed * mountMult;
       const { dx, dz } = player.moveDir;
 
       if (dx !== 0 || dz !== 0) {
@@ -1035,6 +1116,26 @@ export class GameLoop {
         player.x = nextX;
         player.z = nextZ;
         player.state = moved ? 'moving' : 'idle';
+      } else if (player.gatherTargetId !== null) {
+        const node = this.resourceNodes.get(player.gatherTargetId);
+        if (!node || (node.depletedUntil !== null && now < node.depletedUntil)) {
+          player.gatherTargetId = null;
+          player.state = 'idle';
+        } else {
+          const vx = node.x - player.x;
+          const vz = node.z - player.z;
+          const dist = Math.hypot(vx, vz);
+          if (Math.abs(vx) > 0.05) player.facing = vx < 0 ? -1 : 1;
+
+          if (dist <= GATHER_RANGE) {
+            this.gatheringManager.beginGatherChannel(this.ctx, player, node, now);
+          } else {
+            const stepDist = Math.min(dist, speed * dt);
+            player.x = clamp(player.x + (vx / dist) * stepDist, bounds.minX, bounds.maxX);
+            player.z = clamp(player.z + (vz / dist) * stepDist, bounds.minZ, bounds.maxZ);
+            player.state = 'moving';
+          }
+        }
       } else if (player.pickupTargetId !== null) {
         const drop = this.drops.get(player.pickupTargetId);
         if (!drop) {
@@ -1147,6 +1248,10 @@ export class GameLoop {
       this.rng,
       {
         onPlayerHit: (victim, _monster, damage) => {
+          this.gatheringManager.cancelGather(this.ctx, victim);
+          if (victim.activeMount !== null) {
+            victim.activeMount = null;
+          }
           this.combatManager.handlePlayerDamaged(this.ctx, victim, damage);
         },
         onDamageEvent: (event) => {

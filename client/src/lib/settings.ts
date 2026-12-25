@@ -5,6 +5,7 @@
 
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 export type ResolutionScale = 0.75 | 1 | 1.5 | 2;
+export type CameraStyle = 'hd2d' | 'heartwood';
 
 export interface AudioSettings {
   readonly muted: boolean;
@@ -16,6 +17,7 @@ export interface AudioSettings {
 
 export interface GraphicsSettings {
   readonly preset: GraphicsPreset;
+  readonly cameraStyle: CameraStyle;
   readonly resolutionScale: ResolutionScale;
   readonly shadows: boolean;
   readonly bloom: boolean;
@@ -48,7 +50,10 @@ const SETTINGS_STORAGE_KEY = 'randomizer_online_settings_v1';
 const LEGACY_MUTE_KEY = 'randomizer_online_muted';
 
 export const GRAPHICS_PRESETS: Readonly<
-  Record<Exclude<GraphicsPreset, 'custom'>, Omit<GraphicsSettings, 'showDamageNumbers' | 'showNameplates' | 'showFps'>>
+  Record<
+    Exclude<GraphicsPreset, 'custom'>,
+    Omit<GraphicsSettings, 'cameraStyle' | 'showDamageNumbers' | 'showNameplates' | 'showFps'>
+  >
 > = {
   low: {
     preset: 'low',
@@ -101,6 +106,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   },
   graphics: {
     preset: 'high',
+    cameraStyle: 'hd2d',
     resolutionScale: 1.5,
     shadows: true,
     bloom: true,
@@ -123,6 +129,11 @@ function asBool(value: unknown, fallback: boolean): boolean {
 
 function asResolutionScale(value: unknown, fallback: ResolutionScale): ResolutionScale {
   if (value === 0.75 || value === 1 || value === 1.5 || value === 2) return value;
+  return fallback;
+}
+
+function asCameraStyle(value: unknown, fallback: CameraStyle): CameraStyle {
+  if (value === 'hd2d' || value === 'heartwood') return value;
   return fallback;
 }
 
@@ -180,6 +191,7 @@ export function loadGameSettings(): GameSettings {
       },
       graphics: {
         preset: asPreset(rawGraphics['preset'], DEFAULT_GAME_SETTINGS.graphics.preset),
+        cameraStyle: asCameraStyle(rawGraphics['cameraStyle'], DEFAULT_GAME_SETTINGS.graphics.cameraStyle),
         resolutionScale: asResolutionScale(
           rawGraphics['resolutionScale'],
           DEFAULT_GAME_SETTINGS.graphics.resolutionScale,

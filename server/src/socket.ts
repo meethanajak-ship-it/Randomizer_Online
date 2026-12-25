@@ -8,8 +8,10 @@ import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import {
   DEFAULT_MAP_ID,
+  isCraftRecipeId,
   isItemId,
   isJobId,
+  isMountId,
   isQuestId,
   isRiftTierId,
   isSkillId,
@@ -39,6 +41,15 @@ import {
 } from './characterService.js';
 import type { ServerConfig } from './config.js';
 import { executeGmCommand, loadAccountAccess, persistAccountBan } from './gmService.js';
+import {
+  buyMarketListing,
+  cancelMarketListing,
+  createMarketListing,
+  depositToBank,
+  listBankItems,
+  listMarketListings,
+  withdrawFromBank,
+} from './marketBankService.js';
 import type { GameSocket, SessionManager } from './sessionManager.js';
 import { verifyAccessToken, type SupabaseAdmin } from './supabase.js';
 import type { WorldManager } from './worldManager.js';
@@ -743,6 +754,259 @@ export function attachSocketServer(
         return;
       }
       safeAck(ack, world.leaveRift(charId));
+    });
+
+    // --- Heartwood Systems: Gathering, Crafting, Mounts, Marketplace & Bank ---
+    socket.on('gather:start', (payload: unknown) => {
+      const charId = socket.data.characterId;
+      if (!charId || !guardIntent(socket, 'combat')) return;
+      if (!isRecord(payload) || typeof payload['nodeId'] !== 'string') return;
+      world.startGather(charId, payload['nodeId']);
+    });
+
+    socket.on('craft:item', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isCraftRecipeId(payload['recipeId'])) {
+        flagTamper(socket, 'craft:item malformed');
+        safeAck(ack, { ok: false, error: 'สูตรคราฟต์ไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.craftItem(charId, payload['recipeId']));
+    });
+
+    socket.on('mount:toggle', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      let requestedMount: Parameters<typeof world.toggleMount>[1] = undefined;
+      if (isRecord(payload) && 'mountId' in payload) {
+        const raw = payload['mountId'];
+        if (raw === null) requestedMount = null;
+        else if (isMountId(raw)) requestedMount = raw;
+      }
+      safeAck(ack, world.toggleMount(charId, requestedMount));
+    });
+
+    socket.on('market:list', (ack) => {
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      void listMarketListings(admin).then((res) => safeAck(ack, res));
+    });
+
+    socket.on('market:sell', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !isItemId(payload['itemId']) ||
+        typeof payload['quantity'] !== 'number' ||
+        typeof payload['priceGold'] !== 'number'
+      ) {
+        flagTamper(socket, 'market:sell malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลตั้งขายไม่ถูกต้อง' });
+        return;
+      }
+      const loop = world.getPlayerLoop(charId);
+      const player = loop?.getPlayer(charId);
+      if (!loop || !player) {
+        safeAck(ack, { ok: false, error: 'ไม่พบข้อมูลตัวละคร' });
+        return;
+      }
+      void createMarketListing(
+        admin,
+        player,
+        loop.mapId === DEFAULT_MAP_ID,
+        payload['itemId'],
+        payload['quantity'],
+        payload['priceGold'],
+        () => loop.toPersistPayload(player),
+        () => loop.toSelfState(player),
+      ).then((res) => {
+        if (res.ok) socket.emit('self:update', res.data.state);
+        safeAck(ack, res);
+      });
+    });
+
+    socket.on('market:buy', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['listingId'] !== 'string') {
+        flagTamper(socket, 'market:buy malformed');
+        safeAck(ack, { ok: false, error: 'รหัสรายการขายไม่ถูกต้อง' });
+        return;
+      }
+      const loop = world.getPlayerLoop(charId);
+      const player = loop?.getPlayer(charId);
+      if (!loop || !player) {
+        safeAck(ack, { ok: false, error: 'ไม่พบข้อมูลตัวละคร' });
+        return;
+      }
+      void buyMarketListing(
+        admin,
+        player,
+        loop.mapId === DEFAULT_MAP_ID,
+        payload['listingId'],
+        (sellerId, netGold, itemName) => world.creditOnlineSeller(sellerId, netGold, itemName),
+        () => loop.toPersistPayload(player),
+        () => loop.toSelfState(player),
+      ).then((res) => {
+        if (res.ok) socket.emit('self:update', res.data.state);
+        safeAck(ack, res);
+      });
+    });
+
+    socket.on('market:cancel', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['listingId'] !== 'string') {
+        flagTamper(socket, 'market:cancel malformed');
+        safeAck(ack, { ok: false, error: 'รหัสรายการขายไม่ถูกต้อง' });
+        return;
+      }
+      const loop = world.getPlayerLoop(charId);
+      const player = loop?.getPlayer(charId);
+      if (!loop || !player) {
+        safeAck(ack, { ok: false, error: 'ไม่พบข้อมูลตัวละคร' });
+        return;
+      }
+      void cancelMarketListing(
+        admin,
+        player,
+        payload['listingId'],
+        () => loop.toPersistPayload(player),
+        () => loop.toSelfState(player),
+      ).then((res) => {
+        if (res.ok) socket.emit('self:update', res.data.state);
+        safeAck(ack, res);
+      });
+    });
+
+    socket.on('bank:list', (ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      void listBankItems(admin, charId).then((res) => safeAck(ack, res));
+    });
+
+    socket.on('bank:deposit', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !isItemId(payload['itemId']) ||
+        typeof payload['quantity'] !== 'number'
+      ) {
+        flagTamper(socket, 'bank:deposit malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลฝากไอเทมไม่ถูกต้อง' });
+        return;
+      }
+      const loop = world.getPlayerLoop(charId);
+      const player = loop?.getPlayer(charId);
+      if (!loop || !player) {
+        safeAck(ack, { ok: false, error: 'ไม่พบข้อมูลตัวละคร' });
+        return;
+      }
+      void depositToBank(
+        admin,
+        player,
+        loop.mapId === DEFAULT_MAP_ID,
+        payload['itemId'],
+        payload['quantity'],
+        () => loop.toPersistPayload(player),
+        () => loop.toSelfState(player),
+      ).then((res) => {
+        if (res.ok) socket.emit('self:update', res.data.state);
+        safeAck(ack, res);
+      });
+    });
+
+    socket.on('bank:withdraw', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (
+        !isRecord(payload) ||
+        !isItemId(payload['itemId']) ||
+        typeof payload['quantity'] !== 'number'
+      ) {
+        flagTamper(socket, 'bank:withdraw malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลถอนไอเทมไม่ถูกต้อง' });
+        return;
+      }
+      const loop = world.getPlayerLoop(charId);
+      const player = loop?.getPlayer(charId);
+      if (!loop || !player) {
+        safeAck(ack, { ok: false, error: 'ไม่พบข้อมูลตัวละคร' });
+        return;
+      }
+      void withdrawFromBank(
+        admin,
+        player,
+        loop.mapId === DEFAULT_MAP_ID,
+        payload['itemId'],
+        payload['quantity'],
+        () => loop.toPersistPayload(player),
+        () => loop.toSelfState(player),
+      ).then((res) => {
+        if (res.ok) socket.emit('self:update', res.data.state);
+        safeAck(ack, res);
+      });
     });
 
     socket.on('player:respawn', () => {

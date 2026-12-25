@@ -6,14 +6,26 @@
  * NearestFilter, generateMipmaps=false, SRGBColorSpace.
  */
 import * as THREE from 'three';
-import { JOBS, JOB_IDS, MONSTERS, NPCS, NPC_IDS } from '@game/shared';
+import {
+  JOBS,
+  JOB_IDS,
+  MONSTERS,
+  MOUNTS,
+  MOUNT_IDS,
+  NPCS,
+  NPC_IDS,
+  RESOURCE_NODES,
+  RESOURCE_NODE_KINDS,
+} from '@game/shared';
 import type {
   ItemId,
   JobId,
   JobTier,
   MonsterId,
   MonsterSpriteArchetype,
+  MountId,
   NpcId,
+  ResourceNodeKind,
   StarterJobId,
 } from '@game/shared';
 
@@ -1128,6 +1140,60 @@ const NPC_GRIDS: Readonly<Record<NpcId, readonly string[]>> = {
     '....OOO..OOO....',
     '................',
   ],
+  npc_market_broker: [
+    '...OOOOOOOOOO...',
+    '..OAAAAAAAAAO...',
+    '..OPPPPPPPPPPO..',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO....',
+    '..OOOPPPPPPOOO..',
+    '.OPPPAAWWAAAPPO.',
+    '.OPPPAPPPPAPPPO.',
+    '.OP..AAAAAA..PO.',
+    '.O..OSSSSSSO..O.',
+    '....OPPPPPPO....',
+    '....OSS..SSO....',
+    '....OSS..SSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+  npc_artisan_crafter: [
+    '....OOOOOOOO....',
+    '...OPPPPPPPPO...',
+    '...OAAAAAAAAO...',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO..A',
+    '....OOKKKKOO..AA',
+    '..OOOPSSSSPOOOA.',
+    '.OPPPSSSSSSPPPO.',
+    '.OP.PSSAASSP.PO.',
+    '.O..SSSSSSSS..O.',
+    '....OSSSSSSO....',
+    '....OPO..OPO....',
+    '....OSO..OSO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
+  npc_town_banker: [
+    '....OOOOOOOO....',
+    '...OSSSSSSSSO...',
+    '..OAAAAAAAAAAO..',
+    '...OSKKKKKKSO...',
+    '...OSKOKKOKSO...',
+    '....OOKKKKOO....',
+    '..OOOPPPPPPOOO..',
+    '.OPPPWAAAAWPPPO.',
+    '.OPPPWPPPPWPPPO.',
+    '.OP..PPPPPP..PO.',
+    '.O..OSSSSSSO..O.',
+    '....OPOAAOPO....',
+    '....OSO..OSO....',
+    '....OSO..OSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
   npc_rift_merchant: [
     '....OOOOOOOO....',
     '...OAAAAAAAOO...',
@@ -1298,10 +1364,194 @@ function drawGearOverlay(
   }
 }
 
+const MOUNT_GRIDS: Readonly<Record<MountId, readonly string[]>> = {
+  forest_steed: [
+    '................',
+    '................',
+    '..........OOO...',
+    '.........OPPSO..',
+    '........OPPPAAO.',
+    '..OOOOOOPPPPPO..',
+    '.OPPPPPPPPPPO...',
+    'OSPPPPPPAAAAPO..',
+    'O.OPPPPPPPPPPO..',
+    '..OPPPSSSSPPPO..',
+    '..OPO..OO..OPO..',
+    '..OPO......OPO..',
+    '..OSO......OSO..',
+    '..OOO......OOO..',
+    '................',
+    '................',
+  ],
+  shadow_wolf_mount: [
+    '................',
+    '................',
+    '..........OO....',
+    '.........OPAO...',
+    '........OPPPAO..',
+    '..OOOOOOPPPPPO..',
+    '.OAPPPPPPPPPPO..',
+    'O.OPPPSSSSPPPO..',
+    '..OPPPAAAAPPPO..',
+    '..OOPPSSSSPPO...',
+    '..OPO..OO..OPO..',
+    '.OPO........OPO.',
+    '.OOO........OOO.',
+    '................',
+    '................',
+    '................',
+  ],
+  cyber_hoverbike: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '.........OOOO...',
+    '........OAAAAO..',
+    '..OOOOOOOPPPPO..',
+    '.OAAAPPPPPPPAAO.',
+    'OAAWPPPPPPPPWAAO',
+    '.OSSSSSSSSSSSSO.',
+    '..OOAAA..AAAOO..',
+    '...OAA....AAO...',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+};
+
+const RESOURCE_NODE_GRIDS: Readonly<
+  Record<'tree' | 'ore' | 'herb', { readonly ready: readonly string[]; readonly depleted: readonly string[] }>
+> = {
+  tree: {
+    ready: [
+      '.....OOOOOO.....',
+      '...OOPPPPPPOO...',
+      '..OPPAAPPPPPPO..',
+      '.OPPAAPPPPPPPPO.',
+      '.OPPPPPPPPAPPPO.',
+      '.OPPPPPPPPPPPPO.',
+      '..OPPPPPPPPPPO..',
+      '...OOSPPPPSSO...',
+      '....OOSSSSOO....',
+      '......OSSO......',
+      '......OSSO......',
+      '......OSSO......',
+      '.....OOSSOO.....',
+      '....OSSSSSSO....',
+      '....OOOOOOOO....',
+      '................',
+    ],
+    depleted: [
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '.....OOOOOO.....',
+      '....OAAAAAAO....',
+      '....OSSSSSSO....',
+      '....OSSSSSSO....',
+      '....OOOOOOOO....',
+      '................',
+    ],
+  },
+  ore: {
+    ready: [
+      '................',
+      '................',
+      '................',
+      '................',
+      '......OOOO......',
+      '....OOPPPPOO....',
+      '...OPPAAAPPPO...',
+      '..OPPAAWWAPPPO..',
+      '.OPPPPAAAPPPPPO.',
+      '.OPPSPPPPPPAPPO.',
+      '.OSSPPPPPPAAASO.',
+      '.OSSSSSSSSSSSSO.',
+      '..OOOOOOOOOOOO..',
+      '................',
+      '................',
+      '................',
+    ],
+    depleted: [
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '....OOOOOOOO....',
+      '...OSSSSSSSSO...',
+      '..OSSSSSSSSSSO..',
+      '..OOOOOOOOOOOO..',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  herb: {
+    ready: [
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '.....O....O.....',
+      '....OAO..OAO....',
+      '...OAWO..OWAO...',
+      '..OO.OP..PO.OO..',
+      '.OPO.OP..PO.OPO.',
+      '..OPOOPPPPOOPO..',
+      '...OPPPPPPPPO...',
+      '....OSSSSSSO....',
+      '.....OOOOOO.....',
+      '................',
+      '................',
+    ],
+    depleted: [
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '.....OOOOOO.....',
+      '....OSSSSSSO....',
+      '.....OOOOOO.....',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+};
+
+function resourceArchetype(kind: ResourceNodeKind): 'tree' | 'ore' | 'herb' {
+  if (kind === 'oak_tree' || kind === 'sakura_tree') return 'tree';
+  if (kind === 'moon_herb') return 'herb';
+  return 'ore';
+}
+
 export class SpriteFactory {
   private readonly jobs: Record<JobId, JobSpriteSet>;
   private readonly monsters = new Map<MonsterId, MonsterSpriteSet>();
   private readonly npcs: Record<NpcId, THREE.Texture>;
+  private readonly mounts: Record<MountId, THREE.Texture>;
+  private readonly resources: Record<ResourceNodeKind, { ready: THREE.Texture; depleted: THREE.Texture }>;
   private readonly equippedCache = new Map<string, THREE.CanvasTexture>();
   private readonly loader = new THREE.TextureLoader();
   private readonly extraTextures: THREE.Texture[] = [];
@@ -1337,6 +1587,29 @@ export class SpriteFactory {
       npcMap[npcId] = renderGrid(NPC_GRIDS[npcId], NPCS[npcId].palette, true);
     }
     this.npcs = npcMap;
+
+    const mountMap = {} as Record<MountId, THREE.Texture>;
+    for (const mountId of MOUNT_IDS) {
+      mountMap[mountId] = renderGrid(MOUNT_GRIDS[mountId], MOUNTS[mountId].palette, false);
+    }
+    this.mounts = mountMap;
+
+    const resourceMap = {} as Record<ResourceNodeKind, { ready: THREE.Texture; depleted: THREE.Texture }>;
+    for (const kind of RESOURCE_NODE_KINDS) {
+      const def = RESOURCE_NODES[kind];
+      const arch = resourceArchetype(kind);
+      const pal =
+        arch === 'tree'
+          ? { primary: def.color, secondary: '#78350f', accent: '#fef08a' }
+          : arch === 'herb'
+            ? { primary: '#16a34a', secondary: '#14532d', accent: def.color }
+            : { primary: '#475569', secondary: '#1e293b', accent: def.color };
+      resourceMap[kind] = {
+        ready: renderGrid(RESOURCE_NODE_GRIDS[arch].ready, pal, false),
+        depleted: renderGrid(RESOURCE_NODE_GRIDS[arch].depleted, pal, false),
+      };
+    }
+    this.resources = resourceMap;
   }
 
   private getOrBuildMonsterSet(monsterId: MonsterId): MonsterSpriteSet {
@@ -1414,6 +1687,14 @@ export class SpriteFactory {
     return this.npcs[npcId];
   }
 
+  getMountTexture(mountId: MountId): THREE.Texture {
+    return this.mounts[mountId];
+  }
+
+  getResourceNodeTexture(kind: ResourceNodeKind, depleted: boolean): THREE.Texture {
+    return depleted ? this.resources[kind].depleted : this.resources[kind].ready;
+  }
+
   dispose(): void {
     for (const jobId of JOB_IDS) {
       this.jobs[jobId].idle.dispose();
@@ -1427,6 +1708,13 @@ export class SpriteFactory {
     this.monsters.clear();
     for (const npcId of NPC_IDS) {
       this.npcs[npcId].dispose();
+    }
+    for (const mountId of MOUNT_IDS) {
+      this.mounts[mountId].dispose();
+    }
+    for (const kind of RESOURCE_NODE_KINDS) {
+      this.resources[kind].ready.dispose();
+      this.resources[kind].depleted.dispose();
     }
     for (const tex of this.equippedCache.values()) {
       tex.dispose();

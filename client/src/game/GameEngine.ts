@@ -28,6 +28,7 @@ import {
   type ProjectedNpc,
   type ProjectedPlayer,
   type ProjectedPortal,
+  type ProjectedResourceNode,
   type ScreenPoint,
 } from './EntityRenderer';
 import {
@@ -46,6 +47,7 @@ export type {
   ProjectedNpc,
   ProjectedPlayer,
   ProjectedPortal,
+  ProjectedResourceNode,
   ScreenPoint,
 };
 export type { DayNightMode };
@@ -55,6 +57,7 @@ export interface GameEngineCallbacks {
   readonly onAttackTarget: (monsterId: string) => void;
   readonly onPickupDrop: (dropId: string) => void;
   readonly onInteractNpc: (npcId: NpcId) => void;
+  readonly onGatherNode?: (nodeId: string) => void;
   readonly onUsePortal?: (portalId: WarpPortalId) => void;
   readonly onFpsUpdate?: (fps: number) => void;
   readonly onProjectEntities: (
@@ -63,6 +66,7 @@ export interface GameEngineCallbacks {
     drops: readonly ProjectedDrop[],
     npcs: readonly ProjectedNpc[],
     portals: readonly ProjectedPortal[],
+    resourceNodes: readonly ProjectedResourceNode[],
   ) => void;
 }
 
@@ -179,7 +183,21 @@ export class GameEngine {
 
     this.bloomEnabled = settings.bloom;
     this.bloomPass.enabled = settings.bloom;
-    this.tiltShiftPass.enabled = settings.tiltShift;
+
+    // Heartwood Classic Top-Down mode: higher top-down angle, razor-sharp pixels (no DoF blur), vibrant exposure
+    if (settings.cameraStyle === 'heartwood') {
+      this.baseCameraOffset.set(0, 20.5, 11.5);
+      this.camera.fov = 32;
+      this.tiltShiftPass.enabled = false;
+      this.renderer.toneMappingExposure = 1.18;
+    } else {
+      this.baseCameraOffset.set(0, 14.5, 17.5);
+      this.camera.fov = 38;
+      this.tiltShiftPass.enabled = settings.tiltShift;
+      this.renderer.toneMappingExposure = 1.08;
+    }
+    this.camera.updateProjectionMatrix();
+    this.updateCamera();
 
     this.handleResize();
   }
@@ -340,6 +358,18 @@ export class GameEngine {
       }
     }
 
+    // 3.5 Interactive Gathering Resource Nodes (trees, ore veins, herbs)
+    const resourceHits = this.raycaster.intersectObjects(this.entities.getResourcePickTargets(), false);
+    const firstResource = resourceHits[0];
+    if (firstResource) {
+      const hitNodeId = firstResource.object.userData['resourceNodeId'];
+      if (typeof hitNodeId === 'string') {
+        this.entities.setSelectedMonster(null);
+        this.callbacks.onGatherNode?.(hitNodeId);
+        return;
+      }
+    }
+
     // 4. Warp Portals
     const portalHits = this.raycaster.intersectObjects(this.entities.getPortalPickTargets(), false);
     const firstPortal = portalHits[0];
@@ -428,6 +458,7 @@ export class GameEngine {
       projected.drops,
       projected.npcs,
       projected.portals,
+      projected.resourceNodes,
     );
 
     this.rafId = window.requestAnimationFrame(this.loop);

@@ -63,6 +63,7 @@ interface HudOverlayProps {
   readonly onOpenSkillTree: () => void;
   readonly onOpenQuests: () => void;
   readonly onOpenJobAdvance: () => void;
+  readonly onToggleMount: () => void;
   readonly onToggleGmTools?: () => void;
   readonly onChangeCharacter: () => void;
   readonly onLogout: () => void;
@@ -110,6 +111,7 @@ export function HudOverlay({
   onOpenSkillTree,
   onOpenQuests,
   onOpenJobAdvance,
+  onToggleMount,
   onToggleGmTools,
   onChangeCharacter,
   onLogout,
@@ -436,35 +438,50 @@ export function HudOverlay({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenJobAdvance}
-          className={`mt-1.5 w-full rounded-xl border py-1.5 text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
-            canAdvanceJob || noviceQuestActionReady
-              ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-fuchsia-500/35 to-cyan-500/35 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)] animate-pulse'
-              : nextJobId === null
-                ? 'border-amber-500/40 bg-amber-950/25 text-amber-300/90 hover:bg-amber-950/40'
-                : 'border-slate-700/80 bg-slate-900/75 text-slate-300 hover:border-amber-400/60 hover:text-amber-200'
-          }`}
-        >
-          <span>
-            {isNovice
-              ? canAdvanceJob
-                ? '✨ เลือกเปลี่ยนอาชีพ (6 สาย)! [J]'
-                : noviceLevelMet
-                  ? jobQuestEntry?.status === 'active'
-                    ? jobQuestEntry.progress >= 5
-                      ? '🎁 ส่งเควสเปลี่ยนอาชีพ! [J]'
-                      : `📜 เควสเปลี่ยนอาชีพ (${jobQuestEntry.progress}/5) [J]`
-                    : '📜 รับเควสเปลี่ยนอาชีพ (LV.10/10)! [J]'
-                  : '⚔️ เปลี่ยนอาชีพ [J] (LV.10 / Job 10)'
-              : canAdvanceJob
-                ? `✨ พร้อมเปลี่ยนอาชีพเป็น ${nextJobId ? JOBS[nextJobId].name : ''}! [J]`
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenJobAdvance}
+            className={`flex-1 rounded-xl border py-1.5 px-2 text-[10px] font-black transition cursor-pointer flex items-center justify-center gap-1 truncate ${
+              canAdvanceJob || noviceQuestActionReady
+                ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-fuchsia-500/35 to-cyan-500/35 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)] animate-pulse'
                 : nextJobId === null
-                  ? `👑 คลาสสูงสุด C3 (${job.name}) [J]`
-                  : `⚔️ เปลี่ยนอาชีพ [J] (LV.${nextJobReq?.minBaseLevel ?? 25} / Job ${nextJobReq?.minJobLevel ?? 18})`}
-          </span>
-        </button>
+                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-300/90 hover:bg-amber-950/40'
+                  : 'border-slate-700/80 bg-slate-900/75 text-slate-300 hover:border-amber-400/60 hover:text-amber-200'
+            }`}
+          >
+            <span className="truncate">
+              {isNovice
+                ? canAdvanceJob
+                  ? '✨ เปลี่ยนอาชีพ (6 สาย)! [J]'
+                  : noviceLevelMet
+                    ? jobQuestEntry?.status === 'active'
+                      ? jobQuestEntry.progress >= 5
+                        ? '🎁 ส่งเควสอาชีพ! [J]'
+                        : `📜 เควสอาชีพ (${jobQuestEntry.progress}/5)`
+                      : '📜 รับเควสอาชีพ! [J]'
+                    : '⚔️ อาชีพ [J] (LV.10/10)'
+                : canAdvanceJob
+                  ? `✨ เลื่อนคลาส ${nextJobId ? JOBS[nextJobId].name : ''}! [J]`
+                  : nextJobId === null
+                    ? `👑 C3 ${job.name} [J]`
+                    : `⚔️ อาชีพ [J] (LV.${nextJobReq?.minBaseLevel ?? 25})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMount}
+            title="ขึ้น/ลงสัตว์ขี่เพิ่มความเร็วเคลื่อนที่ [R]"
+            className={`rounded-xl border px-2.5 py-1.5 text-[10px] font-black transition cursor-pointer shrink-0 ${
+              selfState.activeMount
+                ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 shadow-[0_0_12px_rgba(52,211,153,0.35)]'
+                : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-emerald-400/60 hover:text-emerald-200'
+            }`}
+          >
+            {selfState.activeMount ? '🐎 ขี่อยู่' : '🐎 [R]'}
+          </button>
+        </div>
       </aside>
       )}
 

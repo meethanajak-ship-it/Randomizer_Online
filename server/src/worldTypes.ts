@@ -14,21 +14,25 @@ import type {
   EntityState,
   Facing,
   FieldState,
+  GatherProgressEvent,
   GroundDropKind,
   Hotbar,
   InventoryEntry,
   ItemId,
   JobId,
   LevelUpEvent,
+  LifeSkillLevels,
   MapId,
   MonsterId,
   MonsterResist,
+  MountId,
   MoveDirIntent,
   MutationType,
   NoticeCode,
   PartyInviteEvent,
   PartyState,
   QuestProgressMap,
+  ResourceNodeKind,
   SelfState,
   SkillId,
   SkillLevels,
@@ -46,6 +50,21 @@ export interface ActiveCast {
   readonly targetId: string | null;
   readonly startedAt: number;
   readonly endsAt: number;
+}
+
+export interface ActiveGather {
+  readonly nodeId: string;
+  readonly kind: ResourceNodeKind;
+  readonly startedAt: number;
+  readonly endsAt: number;
+}
+
+export interface WorldResourceNode {
+  readonly id: string;
+  readonly kind: ResourceNodeKind;
+  readonly x: number;
+  readonly z: number;
+  depletedUntil: number | null;
 }
 
 export interface WorldMonster {
@@ -114,6 +133,8 @@ export interface WorldPlayer {
   skillPoints: number;
   skillLevels: SkillLevels;
   questProgress: QuestProgressMap;
+  lifeSkills: LifeSkillLevels;
+  activeMount: MountId | null;
   isGm: boolean;
   stats: Stats;
   derived: DerivedStats;
@@ -133,9 +154,11 @@ export interface WorldPlayer {
   moveDir: MoveDirIntent;
   attackTargetId: string | null;
   pickupTargetId: string | null;
+  gatherTargetId: string | null;
   nextAutoAttackAt: number;
   nextItemUseAt: number;
   activeCast: ActiveCast | null;
+  activeGather: ActiveGather | null;
   partyId: string | null;
   lastWarpAt: number;
   lastRegenAt: number;
@@ -153,6 +176,9 @@ export type SaveReason =
   | 'job_advance'
   | 'warp'
   | 'rift'
+  | 'gather'
+  | 'craft'
+  | 'mount'
   | 'respawn'
   | 'disconnect';
 
@@ -165,6 +191,8 @@ export interface WorldCallbacks {
   readonly onDamage?: (mapId: MapId, event: DamageEvent) => void;
   readonly onCastStart?: (mapId: MapId, event: CastEvent) => void;
   readonly onCastCancel?: (mapId: MapId, casterId: string) => void;
+  readonly onGatherStart?: (socketId: string, event: GatherProgressEvent) => void;
+  readonly onGatherCancel?: (socketId: string) => void;
   readonly onLevelUp?: (mapId: MapId, event: LevelUpEvent) => void;
   readonly onFieldShift?: (mapId: MapId, field: FieldState) => void;
   readonly onAnnounce?: (mapId: MapId, announcement: WorldAnnouncement) => void;
@@ -184,6 +212,7 @@ export interface WorldContext {
   readonly monsters: Map<string, WorldMonster>;
   readonly drops: Map<string, WorldDrop>;
   readonly telegraphs: Map<string, WorldTelegraph>;
+  readonly resourceNodes: Map<string, WorldResourceNode>;
   readonly rng: Rng;
   readonly callbacks: WorldCallbacks;
   getFieldState: () => FieldState;

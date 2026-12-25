@@ -40,6 +40,12 @@ const world = new WorldManager({
   onCastCancel: (room, casterId) => {
     ioRef?.to(room).emit('cast:cancel', { casterId });
   },
+  onGatherStart: (socketId, event) => {
+    ioRef?.to(socketId).emit('gather:start', event);
+  },
+  onGatherCancel: (socketId) => {
+    ioRef?.to(socketId).emit('gather:cancel');
+  },
   onLevelUp: (room, event) => {
     ioRef?.to(room).emit('level:up', event);
   },

@@ -85,9 +85,10 @@ function createPixelGrassTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#4c8044';
+    // Heartwood Online-inspired vibrant crisp 16-bit meadow palette
+    ctx.fillStyle = '#539447';
     ctx.fillRect(0, 0, size, size);
-    const shades = ['#44743d', '#558b4c', '#3d6938', '#5e9651'];
+    const shades = ['#49863e', '#5ea350', '#427938', '#6ab05a'];
     // Deterministic pixel meadow pattern (no Math.random flicker across reloads).
     let seed = 1337;
     const nextRand = (): number => {
@@ -103,9 +104,9 @@ function createPixelGrassTexture(): THREE.CanvasTexture {
         }
       }
     }
-    // Tiny wildflowers
-    const flowers = ['#f4e48e', '#e78fc4', '#8fe4ff'];
-    for (let i = 0; i < 14; i += 1) {
+    // Crisp Heartwood pixel wildflowers & grass blades
+    const flowers = ['#fef08a', '#f9a8d4', '#bae6fd', '#ffffff'];
+    for (let i = 0; i < 20; i += 1) {
       const fx = Math.floor(nextRand() * 32) * 2;
       const fy = Math.floor(nextRand() * 32) * 2;
       ctx.fillStyle = flowers[i % flowers.length] ?? '#ffffff';

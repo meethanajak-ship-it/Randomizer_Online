@@ -4,10 +4,13 @@
  */
 import {
   CHARACTER_NAME_PATTERN,
+  DEFAULT_LIFE_SKILLS,
   DEFAULT_MAP_ID,
   JOBS,
+  LIFE_SKILL_KEYS,
   MAPS,
   MAX_CHARACTER_SLOTS,
+  MAX_LIFE_SKILL_LEVEL,
   MAX_SKILL_LEVEL,
   MAX_UPGRADE_LEVEL,
   MODIFIER_KEYS,
@@ -24,6 +27,7 @@ import {
   isItemId,
   isJobId,
   isMapId,
+  isMountId,
   isQuestId,
   isSkillId,
   isSkillTreeNodeId,
@@ -39,8 +43,10 @@ import type {
   InventoryEntry,
   ItemId,
   JobId,
+  LifeSkillLevels,
   MapId,
   Modifiers,
+  MountId,
   QuestProgressMap,
   SelfState,
   SkillLevels,
@@ -75,6 +81,8 @@ interface CharacterRow {
   hotbar: unknown;
   skill_levels?: unknown;
   quest_progress?: unknown;
+  life_skills?: unknown;
+  active_mount?: string | null;
   map_id: string;
   pos_x: number;
   pos_z: number;
@@ -92,6 +100,18 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseLifeSkills(raw: unknown): LifeSkillLevels {
+  const out: LifeSkillLevels = { ...DEFAULT_LIFE_SKILLS };
+  if (!isRecord(raw)) return out;
+  for (const key of LIFE_SKILL_KEYS) {
+    const val = raw[key];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      out[key] = clamp(Math.floor(val), 1, MAX_LIFE_SKILL_LEVEL);
+    }
+  }
+  return out;
 }
 
 function parseModifiers(raw: unknown): Modifiers {
@@ -443,6 +463,8 @@ export async function selectCharacter(
   const pendingAffix = parseChaosAffix(row.pending_affix);
   const skillLevels = parseSkillLevels(row.skill_levels);
   const questProgress = parseQuestProgress(row.quest_progress);
+  const lifeSkills = parseLifeSkills(row.life_skills);
+  const activeMount: MountId | null = isMountId(row.active_mount) ? row.active_mount : null;
   const rawMapId: MapId = isMapId(row.map_id) ? row.map_id : DEFAULT_MAP_ID;
   // Never spawn a reconnecting player inside a transient Chaos Rift instance.
   const mapId: MapId = rawMapId === 'chaos_rift_arena' ? DEFAULT_MAP_ID : rawMapId;
@@ -479,6 +501,8 @@ export async function selectCharacter(
     skillPoints: row.skill_points,
     skillLevels,
     questProgress,
+    lifeSkills,
+    activeMount,
     stats,
     derived,
     hp: clamp(row.hp, 0, derived.maxHp),
@@ -532,6 +556,8 @@ export interface CharacterPersistPayload {
   readonly skillPoints: number;
   readonly skillLevels: SkillLevels;
   readonly questProgress: QuestProgressMap;
+  readonly lifeSkills?: LifeSkillLevels;
+  readonly activeMount?: MountId | null;
   readonly stats: Stats;
   readonly hp: number;
   readonly sp: number;
@@ -576,10 +602,20 @@ export async function saveCharacterFull(
 
   let { error: charError } = await admin
     .from('characters')
-    .update({ ...coreFields, quest_progress: data.questProgress })
+    .update({
+      ...coreFields,
+      quest_progress: data.questProgress,
+      life_skills: data.lifeSkills ?? DEFAULT_LIFE_SKILLS,
+      active_mount: data.activeMount ?? null,
+    })
     .eq('id', data.characterId);
 
-  if (charError && charError.message.toLowerCase().includes('quest_progress')) {
+  if (
+    charError &&
+    (charError.message.toLowerCase().includes('quest_progress') ||
+      charError.message.toLowerCase().includes('life_skills') ||
+      charError.message.toLowerCase().includes('active_mount'))
+  ) {
     const fallback = await admin
       .from('characters')
       .update(coreFields)

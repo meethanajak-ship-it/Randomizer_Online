@@ -242,6 +242,17 @@ export const ITEM_IDS = [
   'slime_core',
   'cyber_chip',
   'chaos_dice',
+  // Heartwood Gathering Materials (6 — universal tradeable materials)
+  'oak_log',
+  'sakura_log',
+  'iron_ore',
+  'cyber_crystal_ore',
+  'hell_ore_chunk',
+  'moon_herb_leaf',
+  // Mounts (3 — usable by ALL classes!)
+  'mount_forest_steed',
+  'mount_shadow_wolf',
+  'mount_cyber_hoverbike',
   // === 1. Rookie Brawler / Super Brawler / Hyper Novice (drifter) — 9 slots ===
   'rift_dagger',
   'brawler_knuckle',
@@ -326,6 +337,9 @@ export const NPC_IDS = [
   'npc_blacksmith',
   'npc_quest_guild',
   'npc_rift_warden',
+  'npc_market_broker',
+  'npc_artisan_crafter',
+  'npc_town_banker',
   'npc_rift_merchant',
 ] as const;
 export type NpcId = (typeof NPC_IDS)[number];
@@ -337,7 +351,40 @@ export type NpcRole =
   | 'blacksmith'
   | 'quest_master'
   | 'rift_warden'
+  | 'marketplace'
+  | 'artisan_crafter'
+  | 'banker'
   | 'general_shop';
+
+export const LIFE_SKILL_KEYS = ['mining', 'woodcutting', 'herbalism', 'crafting'] as const;
+export type LifeSkillKey = (typeof LIFE_SKILL_KEYS)[number];
+export type LifeSkillLevels = Record<LifeSkillKey, number>;
+
+export const MOUNT_IDS = ['forest_steed', 'shadow_wolf_mount', 'cyber_hoverbike'] as const;
+export type MountId = (typeof MOUNT_IDS)[number];
+
+export const RESOURCE_NODE_KINDS = [
+  'oak_tree',
+  'sakura_tree',
+  'iron_vein',
+  'cyber_crystal',
+  'hell_ore',
+  'moon_herb',
+] as const;
+export type ResourceNodeKind = (typeof RESOURCE_NODE_KINDS)[number];
+
+export const CRAFT_RECIPE_IDS = [
+  'craft_hi_potion',
+  'craft_mana_serum',
+  'craft_cyber_ramen',
+  'craft_sakura_mochi',
+  'craft_multiverse_elixir',
+  'craft_chaos_dice',
+  'craft_forest_steed',
+  'craft_shadow_wolf',
+  'craft_cyber_hoverbike',
+] as const;
+export type CraftRecipeId = (typeof CRAFT_RECIPE_IDS)[number];
 
 export const MUTATION_TYPES = ['none', 'golden', 'giant', 'berserk', 'chaos'] as const;
 export type MutationType = (typeof MUTATION_TYPES)[number];
@@ -783,8 +830,82 @@ export type ItemEffect =
   | { type: 'heal_sp'; amount: number }
   | { type: 'heal_both'; hpAmount: number; spAmount: number }
   | { type: 'equip'; slot: EquipSlot; bonus: Modifiers; jobs: readonly JobId[] }
+  | { type: 'mount'; mountId: MountId }
   | { type: 'reroll_affix' }
   | { type: 'none' };
+
+export interface MountDef {
+  readonly id: MountId;
+  readonly itemId: ItemId;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly speedMultiplier: number;
+  readonly description: string;
+  readonly palette: { primary: string; secondary: string; accent: string };
+}
+
+export interface ResourceNodeDef {
+  readonly id: ResourceNodeKind;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly skill: Exclude<LifeSkillKey, 'crafting'>;
+  readonly requiredSkillLevel: number;
+  readonly gatherMs: number;
+  readonly respawnMs: number;
+  readonly yieldItemId: ItemId;
+  readonly minQty: number;
+  readonly maxQty: number;
+  readonly color: string;
+}
+
+export interface ResourceNodeSnapshot {
+  readonly id: string;
+  readonly kind: ResourceNodeKind;
+  readonly x: number;
+  readonly z: number;
+  readonly depletedUntil: number | null;
+}
+
+export interface CraftIngredient {
+  readonly itemId: ItemId;
+  readonly quantity: number;
+}
+
+export interface CraftRecipeDef {
+  readonly id: CraftRecipeId;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly requiredCraftingLevel: number;
+  readonly goldCost: number;
+  readonly ingredients: readonly CraftIngredient[];
+  readonly outputItemId: ItemId;
+  readonly outputQuantity: number;
+  readonly description: string;
+}
+
+export interface MarketListing {
+  readonly id: string;
+  readonly sellerCharacterId: string;
+  readonly sellerName: string;
+  readonly itemId: ItemId;
+  readonly quantity: number;
+  readonly upgradeLevel: number;
+  readonly priceGold: number;
+  readonly createdAt: string;
+}
+
+export interface BankEntry {
+  readonly itemId: ItemId;
+  readonly quantity: number;
+  readonly upgradeLevel: number;
+}
+
+export interface GatherProgressEvent {
+  readonly nodeId: string;
+  readonly kind: ResourceNodeKind;
+  readonly durationMs: number;
+  readonly endsAt: number;
+}
 
 export interface ItemDef {
   id: ItemId;
@@ -939,6 +1060,7 @@ export interface PlayerSnapshot {
   castEndsAt: number | null;
   affixTier: AffixTier | null;
   equippedVisuals: EquippedVisuals;
+  mountId?: MountId | null;
   partyId: string | null;
   isGm: boolean;
 }
@@ -1075,6 +1197,7 @@ export interface WorldSnapshot {
   telegraphs: BossTelegraphSnapshot[];
   field: FieldState;
   rift?: RiftStatusSnapshot | null;
+  resourceNodes?: ResourceNodeSnapshot[];
 }
 
 /** Private state sent only to the owning client. */
@@ -1094,6 +1217,8 @@ export interface SelfState {
   skillPoints: number;
   skillLevels: SkillLevels;
   questProgress: QuestProgressMap;
+  lifeSkills?: LifeSkillLevels;
+  activeMount?: MountId | null;
   stats: Stats;
   derived: DerivedStats;
   hp: number;
@@ -1282,6 +1407,31 @@ export interface ClientToServerEvents {
     ack: Ack<RiftStatusSnapshot>,
   ) => void;
   'rift:leave': (ack: Ack<{ mapId: MapId }>) => void;
+  'gather:start': (payload: { nodeId: string }) => void;
+  'craft:item': (payload: { recipeId: CraftRecipeId }, ack: Ack<SelfState>) => void;
+  'mount:toggle': (payload: { mountId?: MountId | null }, ack: Ack<{ activeMount: MountId | null }>) => void;
+  'market:list': (ack: Ack<MarketListing[]>) => void;
+  'market:sell': (
+    payload: { itemId: ItemId; quantity: number; priceGold: number },
+    ack: Ack<{ listing: MarketListing; state: SelfState }>,
+  ) => void;
+  'market:buy': (
+    payload: { listingId: string },
+    ack: Ack<{ listings: MarketListing[]; state: SelfState }>,
+  ) => void;
+  'market:cancel': (
+    payload: { listingId: string },
+    ack: Ack<{ listings: MarketListing[]; state: SelfState }>,
+  ) => void;
+  'bank:list': (ack: Ack<BankEntry[]>) => void;
+  'bank:deposit': (
+    payload: { itemId: ItemId; quantity: number },
+    ack: Ack<{ bank: BankEntry[]; state: SelfState }>,
+  ) => void;
+  'bank:withdraw': (
+    payload: { itemId: ItemId; quantity: number },
+    ack: Ack<{ bank: BankEntry[]; state: SelfState }>,
+  ) => void;
   'chat:send': (payload: { text: string }) => void;
   'player:respawn': () => void;
 }
@@ -1292,6 +1442,8 @@ export interface ServerToClientEvents {
   'combat:damage': (event: DamageEvent) => void;
   'cast:start': (event: CastEvent) => void;
   'cast:cancel': (payload: { casterId: string }) => void;
+  'gather:start': (event: GatherProgressEvent) => void;
+  'gather:cancel': () => void;
   'level:up': (event: LevelUpEvent) => void;
   'field:shift': (field: FieldState) => void;
   'world:announce': (announcement: WorldAnnouncement) => void;
@@ -1344,3 +1496,8 @@ export const isRiftTierId = (value: unknown): value is RiftTierId =>
   includes(RIFT_TIER_IDS, value);
 export const isRiftAnomalyId = (value: unknown): value is RiftAnomalyId =>
   includes(RIFT_ANOMALY_IDS, value);
+export const isMountId = (value: unknown): value is MountId => includes(MOUNT_IDS, value);
+export const isCraftRecipeId = (value: unknown): value is CraftRecipeId =>
+  includes(CRAFT_RECIPE_IDS, value);
+export const isResourceNodeKind = (value: unknown): value is ResourceNodeKind =>
+  includes(RESOURCE_NODE_KINDS, value);

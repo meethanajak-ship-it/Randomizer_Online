@@ -93,6 +93,11 @@ export function InventoryPanel({
     socket.emit('item:use', { itemId });
   };
 
+  const handleToggleMountItem = (mountId: NonNullable<SelfState['activeMount']>): void => {
+    soundEngine.play('pickup');
+    socket.emit('mount:toggle', { mountId }, () => {});
+  };
+
   const findEquippedSlot = (slot: Exclude<EquipSlot, 'accessory'>): InventoryEntry | null =>
     selfState.inventory.find((entry) => {
       if (!entry.equipped) return false;
@@ -302,7 +307,30 @@ export function InventoryPanel({
                                 {canEquipForJob ? `สาย ${requiredJobName}` : `🔒 เฉพาะ ${requiredJobName}`}
                               </span>
                             )}
-                            {isConsumable && (
+                            {def.effect.type === 'mount' && (
+                      <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          disabled={selfState.hp <= 0}
+                          onClick={() => {
+                            if (def.effect.type === 'mount') {
+                              handleToggleMountItem(def.effect.mountId);
+                            }
+                          }}
+                          className={`rounded-lg px-3 py-1 text-[11px] font-black cursor-pointer disabled:opacity-40 ${
+                            selfState.activeMount === def.effect.mountId
+                              ? 'border border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                              : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          }`}
+                        >
+                          {selfState.activeMount === def.effect.mountId
+                            ? '🐎 ลงจากสัตว์ขี่ [R]'
+                            : '🐎 ขึ้นขี่สัตว์ขี่ [R]'}
+                        </button>
+                      </div>
+                    )}
+
+                    {isConsumable && (
                               <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.2 text-[9px] font-bold text-emerald-300">
                                 ใช้ได้ทุกอาชีพ
                               </span>
@@ -359,6 +387,29 @@ export function InventoryPanel({
                             {entry.equipped ? 'ถอดออก' : canEquipForJob ? 'สวมใส่' : 'ต่างอาชีพ'}
                           </button>
                         </div>
+                      </div>
+                    )}
+
+                    {def.effect.type === 'mount' && (
+                      <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          disabled={selfState.hp <= 0}
+                          onClick={() => {
+                            if (def.effect.type === 'mount') {
+                              handleToggleMountItem(def.effect.mountId);
+                            }
+                          }}
+                          className={`rounded-lg px-3 py-1 text-[11px] font-black cursor-pointer disabled:opacity-40 ${
+                            selfState.activeMount === def.effect.mountId
+                              ? 'border border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                              : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          }`}
+                        >
+                          {selfState.activeMount === def.effect.mountId
+                            ? '🐎 ลงจากสัตว์ขี่ [R]'
+                            : '🐎 ขึ้นขี่สัตว์ขี่ [R]'}
+                        </button>
                       </div>
                     )}
 

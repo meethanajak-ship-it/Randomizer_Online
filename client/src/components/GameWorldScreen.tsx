@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAT_BUBBLE_DURATION_MS,
   ITEMS,
+  LIFE_SKILL_LABELS,
   MAPS,
   MONSTERS,
+  MOUNTS,
   MUTATIONS,
   NPCS,
+  RESOURCE_NODES,
   SKILLS,
   WARP_PORTALS,
 } from '@game/shared';
@@ -16,6 +19,7 @@ import type {
   DamageEvent,
   FieldEventId,
   FieldState,
+  GatherProgressEvent,
   GroundDropKind,
   HotbarSlot,
   ItemId,
@@ -24,11 +28,13 @@ import type {
   MapId,
   MonsterId,
   MonsterResist,
+  MountId,
   MoveDirIntent,
   MutationType,
   NpcId,
   PartyInviteEvent,
   PartyState,
+  ResourceNodeKind,
   RiftCompletionEvent,
   RiftStatusSnapshot,
   SelfState,
@@ -46,6 +52,7 @@ import {
   type ProjectedNpc,
   type ProjectedPlayer,
   type ProjectedPortal,
+  type ProjectedResourceNode,
 } from '../game/GameEngine';
 import { soundEngine } from '../lib/audio';
 import {
@@ -62,12 +69,15 @@ import {
   type UiVisibilitySettings,
 } from '../lib/settings';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { BankModal } from './BankModal';
 import { ChatBox } from './ChatBox';
+import { CraftingModal } from './CraftingModal';
 import { GmToolsDrawer } from './GmToolsDrawer';
 import { Hotbar, type LocalCastBar } from './Hotbar';
 import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
 import { InventoryPanel } from './InventoryPanel';
 import { JobAdvanceModal } from './JobAdvanceModal';
+import { MarketplaceModal } from './MarketplaceModal';
 import { NpcShopModal } from './NpcShopModal';
 import { PartyPanel } from './PartyPanel';
 import { QuestMiniTracker, QuestPanel } from './QuestPanel';
@@ -127,6 +137,18 @@ interface OverlayPortalMeta {
   readonly label: string;
   readonly labelTh: string;
   readonly color: string;
+}
+
+interface OverlayResourceMeta {
+  readonly id: string;
+  readonly kind: ResourceNodeKind;
+  readonly depleted: boolean;
+}
+
+interface LocalGatherBar {
+  readonly kind: ResourceNodeKind;
+  readonly startedAt: number;
+  readonly durationMs: number;
 }
 
 interface ActiveBubble {
@@ -189,6 +211,7 @@ export function GameWorldScreen({
   const dropNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const npcNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const portalNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const resourceNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
   const pressedKeysRef = useRef<Set<string>>(new Set());
@@ -198,6 +221,7 @@ export function GameWorldScreen({
   const dropMetaKeyRef = useRef<string>('');
   const npcMetaKeyRef = useRef<string>('');
   const portalMetaKeyRef = useRef<string>('');
+  const resourceMetaKeyRef = useRef<string>('');
   const lastMapIdRef = useRef<MapId>(selfState.mapId);
   const initialSnapshotRef = useRef<WorldSnapshot | null>(initialSnapshot);
   const selectedMonsterIdRef = useRef<string | null>(null);
@@ -223,6 +247,9 @@ export function GameWorldScreen({
   const [questOpen, setQuestOpen] = useState<boolean>(false);
   const [jobAdvanceOpen, setJobAdvanceOpen] = useState<boolean>(false);
   const [riftModalOpen, setRiftModalOpen] = useState<boolean>(false);
+  const [marketOpen, setMarketOpen] = useState<boolean>(false);
+  const [craftingOpen, setCraftingOpen] = useState<boolean>(false);
+  const [bankOpen, setBankOpen] = useState<boolean>(false);
   const [riftStatus, setRiftStatus] = useState<RiftStatusSnapshot | null>(
     initialSnapshot?.rift ?? null,
   );
@@ -241,6 +268,8 @@ export function GameWorldScreen({
   const [dropsMeta, setDropsMeta] = useState<OverlayDropMeta[]>([]);
   const [npcsMeta, setNpcsMeta] = useState<OverlayNpcMeta[]>([]);
   const [portalsMeta, setPortalsMeta] = useState<OverlayPortalMeta[]>([]);
+  const [resourcesMeta, setResourcesMeta] = useState<OverlayResourceMeta[]>([]);
+  const [localGather, setLocalGather] = useState<LocalGatherBar | null>(null);
   const [selectedMonsterId, setSelectedMonsterId] = useState<string | null>(null);
   const [onlineInMap, setOnlineInMap] = useState<number>(initialSnapshot?.players.length ?? 1);
   const [fieldState, setFieldState] = useState<FieldState | null>(initialSnapshot?.field ?? null);
@@ -343,8 +372,29 @@ export function GameWorldScreen({
     setQuestOpen(false);
     setJobAdvanceOpen(false);
     setRiftModalOpen(false);
+    setMarketOpen(false);
+    setCraftingOpen(false);
+    setBankOpen(false);
     setSettingsOpen(false);
   }, []);
+
+  const handleToggleMount = useCallback((): void => {
+    soundEngine.unlock();
+    void requestWithAck<{ activeMount: MountId | null }>((ack) =>
+      socket.emit('mount:toggle', {}, ack),
+    ).then((res) => {
+      if (!res.ok) {
+        setNotice(res.error);
+      } else {
+        soundEngine.play('pickup');
+        setNotice(
+          res.data.activeMount
+            ? `🐎 ขึ้นขี่ ${MOUNTS[res.data.activeMount].nameTh}!`
+            : 'ลงจากสัตว์ขี่แล้ว',
+        );
+      }
+    });
+  }, [socket]);
 
   const toggleMute = useCallback((): void => {
     soundEngine.unlock();
@@ -438,6 +488,9 @@ export function GameWorldScreen({
             setSkillTreeOpen(false);
             setJobAdvanceOpen(false);
             setRiftModalOpen(false);
+            setMarketOpen(false);
+            setCraftingOpen(false);
+            setBankOpen(false);
             if (npc.role === 'quest_master') {
               setActiveShopNpcId(null);
               setQuestOpen(true);
@@ -445,6 +498,18 @@ export function GameWorldScreen({
               setActiveShopNpcId(null);
               setQuestOpen(false);
               setRiftModalOpen(true);
+            } else if (npc.role === 'marketplace') {
+              setActiveShopNpcId(null);
+              setQuestOpen(false);
+              setMarketOpen(true);
+            } else if (npc.role === 'artisan_crafter') {
+              setActiveShopNpcId(null);
+              setQuestOpen(false);
+              setCraftingOpen(true);
+            } else if (npc.role === 'banker') {
+              setActiveShopNpcId(null);
+              setQuestOpen(false);
+              setBankOpen(true);
             } else {
               setQuestOpen(false);
               setActiveShopNpcId(npcId);
@@ -453,6 +518,13 @@ export function GameWorldScreen({
             socket.emit('move:to', { x: npc.x, z: npc.z + 2.0 });
             setNotice(`กำลังเดินไปหา ${npc.nameTh} — กด F หรือคลิกอีกครั้งเมื่อเข้าใกล้`);
           }
+        },
+        onGatherNode: (nodeId: string) => {
+          pressedKeysRef.current.clear();
+          lastSentDirRef.current = { dx: 0, dz: 0 };
+          setSelectedMonsterId(null);
+          soundEngine.unlock();
+          socket.emit('gather:start', { nodeId });
         },
         onUsePortal: (portalId: WarpPortalId) => {
           soundEngine.unlock();
@@ -478,6 +550,7 @@ export function GameWorldScreen({
           projectedDrops: readonly ProjectedDrop[],
           projectedNpcs: readonly ProjectedNpc[],
           projectedPortals: readonly ProjectedPortal[],
+          projectedResources: readonly ProjectedResourceNode[],
         ) => {
           const pSig = projectedPlayers
             .map(
@@ -559,6 +632,18 @@ export function GameWorldScreen({
             );
           }
 
+          const resSig = projectedResources.map((r) => `${r.id}:${r.depleted ? '1' : '0'}`).join('|');
+          if (resSig !== resourceMetaKeyRef.current) {
+            resourceMetaKeyRef.current = resSig;
+            setResourcesMeta(
+              projectedResources.map((r) => ({
+                id: r.id,
+                kind: r.kind,
+                depleted: r.depleted,
+              })),
+            );
+          }
+
           // Direct 60 FPS DOM transforms (never frame-by-frame React state).
           for (const p of projectedPlayers) {
             const node = playerNodesRef.current.get(p.id);
@@ -598,6 +683,14 @@ export function GameWorldScreen({
             node.style.display = pt.visible ? 'flex' : 'none';
             if (pt.visible) {
               node.style.transform = `translate3d(${pt.screenX.toFixed(1)}px, ${pt.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+          for (const res of projectedResources) {
+            const node = resourceNodesRef.current.get(res.id);
+            if (!node) continue;
+            node.style.display = res.visible && !res.depleted ? 'flex' : 'none';
+            if (res.visible && !res.depleted) {
+              node.style.transform = `translate3d(${res.screenX.toFixed(1)}px, ${res.screenY.toFixed(1)}px, 0) translate(-50%, -100%)`;
             }
           }
         },
@@ -757,6 +850,19 @@ export function GameWorldScreen({
       if (payload.casterId === selfState.characterId) setLocalCast(null);
     };
 
+    const handleGatherStart = (event: GatherProgressEvent): void => {
+      soundEngine.play('castStart');
+      setLocalGather({
+        kind: event.kind,
+        startedAt: Date.now(),
+        durationMs: event.durationMs,
+      });
+    };
+
+    const handleGatherCancel = (): void => {
+      setLocalGather(null);
+    };
+
     const handleLevelUp = (event: LevelUpEvent): void => {
       engineRef.current?.triggerLevelUpPillar(event.x, event.z, event.kind);
       if (event.characterId === selfState.characterId) {
@@ -835,6 +941,8 @@ export function GameWorldScreen({
     socket.on('combat:damage', handleDamage);
     socket.on('cast:start', handleCastStart);
     socket.on('cast:cancel', handleCastCancel);
+    socket.on('gather:start', handleGatherStart);
+    socket.on('gather:cancel', handleGatherCancel);
     socket.on('level:up', handleLevelUp);
     socket.on('field:shift', handleFieldShift);
     socket.on('world:announce', handleAnnounce);
@@ -850,6 +958,8 @@ export function GameWorldScreen({
       socket.off('combat:damage', handleDamage);
       socket.off('cast:start', handleCastStart);
       socket.off('cast:cancel', handleCastCancel);
+      socket.off('gather:start', handleGatherStart);
+      socket.off('gather:cancel', handleGatherCancel);
       socket.off('level:up', handleLevelUp);
       socket.off('field:shift', handleFieldShift);
       socket.off('world:announce', handleAnnounce);
@@ -868,6 +978,7 @@ export function GameWorldScreen({
       const now = Date.now();
       setNowTick(now);
       setLocalCast((prev) => (prev && now < prev.startedAt + prev.durationMs ? prev : null));
+      setLocalGather((prev) => (prev && now < prev.startedAt + prev.durationMs ? prev : null));
       setPendingPartyInvite((prev) =>
         prev && now + serverClockOffsetRef.current < prev.expiresAt ? prev : null,
       );
@@ -936,6 +1047,12 @@ export function GameWorldScreen({
       if (event.code === 'KeyM') {
         event.preventDefault();
         toggleMute();
+        return;
+      }
+
+      if (event.code === 'KeyR') {
+        event.preventDefault();
+        handleToggleMount();
         return;
       }
 
@@ -1024,6 +1141,12 @@ export function GameWorldScreen({
             setQuestOpen(true);
           } else if (NPCS[nearNpc].role === 'rift_warden') {
             setRiftModalOpen(true);
+          } else if (NPCS[nearNpc].role === 'marketplace') {
+            setMarketOpen(true);
+          } else if (NPCS[nearNpc].role === 'artisan_crafter') {
+            setCraftingOpen(true);
+          } else if (NPCS[nearNpc].role === 'banker') {
+            setBankOpen(true);
           } else {
             setActiveShopNpcId(nearNpc);
           }
@@ -1052,6 +1175,9 @@ export function GameWorldScreen({
           questOpen ||
           jobAdvanceOpen ||
           riftModalOpen ||
+          marketOpen ||
+          craftingOpen ||
+          bankOpen ||
           settingsOpen
         ) {
           closeAllModals();
@@ -1071,6 +1197,9 @@ export function GameWorldScreen({
         questOpen ||
         jobAdvanceOpen ||
         riftModalOpen ||
+        marketOpen ||
+        craftingOpen ||
+        bankOpen ||
         settingsOpen
       )
         return;
@@ -1146,8 +1275,12 @@ export function GameWorldScreen({
     questOpen,
     jobAdvanceOpen,
     riftModalOpen,
+    marketOpen,
+    craftingOpen,
+    bankOpen,
     settingsOpen,
     closeAllModals,
+    handleToggleMount,
     toggleMute,
     updateUiSettings,
   ]);
@@ -1350,13 +1483,25 @@ export function GameWorldScreen({
                       ? '📜'
                       : def.role === 'rift_warden'
                         ? '🌀'
-                        : '🏪';
+                        : def.role === 'marketplace'
+                          ? '⚖️'
+                          : def.role === 'artisan_crafter'
+                            ? '🔨'
+                            : def.role === 'banker'
+                              ? '🏦'
+                              : '🏪';
           const badgeClass =
             def.role === 'quest_master'
               ? 'border-amber-300 bg-amber-950/90 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
               : def.role === 'rift_warden'
                 ? 'border-fuchsia-400 bg-fuchsia-950/90 text-fuchsia-200 shadow-[0_0_18px_rgba(217,70,239,0.5)]'
-                : def.role === 'potion_shop'
+                : def.role === 'marketplace'
+                  ? 'border-amber-400 bg-amber-950/90 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                  : def.role === 'artisan_crafter'
+                    ? 'border-emerald-400 bg-emerald-950/90 text-emerald-200 shadow-[0_0_16px_rgba(52,211,153,0.4)]'
+                    : def.role === 'banker'
+                      ? 'border-sky-400 bg-sky-950/90 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.4)]'
+                      : def.role === 'potion_shop'
                 ? 'border-emerald-400/80 bg-emerald-950/90 text-emerald-200'
                 : def.role === 'weapon_shop'
                   ? 'border-rose-400/80 bg-rose-950/90 text-rose-200'
@@ -1399,6 +1544,30 @@ export function GameWorldScreen({
             </div>
           </div>
         ))}
+
+        {settings.graphics.showNameplates && resourcesMeta.map((res) => {
+          const def = RESOURCE_NODES[res.kind];
+          const skillMeta = LIFE_SKILL_LABELS[def.skill];
+          return (
+            <div
+              key={res.id}
+              ref={(el) => {
+                if (el) resourceNodesRef.current.set(res.id, el);
+                else resourceNodesRef.current.delete(res.id);
+              }}
+              style={{ display: 'none' }}
+              className="absolute top-0 left-0 flex-col items-center will-change-transform"
+            >
+              <div
+                className="rounded-md border bg-slate-950/85 px-2 py-0.5 text-[10px] font-bold text-white whitespace-nowrap shadow"
+                style={{ borderColor: def.color }}
+              >
+                {skillMeta.icon} {def.nameTh}{' '}
+                <span className="text-emerald-300 font-mono">[คลิกเก็บ]</span>
+              </div>
+            </div>
+          );
+        })}
 
         {settings.graphics.showDamageNumbers && floatingDamages.map((dmg) => (
           <div
@@ -1465,6 +1634,7 @@ export function GameWorldScreen({
           closeAllModals();
           setJobAdvanceOpen(true);
         }}
+        onToggleMount={handleToggleMount}
         onOpenInventory={() => {
           stopKeyboardMovement();
           closeAllModals();
@@ -1675,12 +1845,62 @@ export function GameWorldScreen({
         />
       )}
 
+      {/* Heartwood Gather Progress Bar */}
+      {localGather && (
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-30 -translate-x-1/2 w-64 rounded-xl border border-emerald-400/80 bg-slate-950/92 backdrop-blur-md px-3 py-2 shadow-[0_0_24px_rgba(52,211,153,0.4)]">
+          <div className="flex justify-between text-[11px] font-black text-emerald-200 mb-1">
+            <span>
+              {LIFE_SKILL_LABELS[RESOURCE_NODES[localGather.kind].skill].icon} กำลังเก็บ{' '}
+              {RESOURCE_NODES[localGather.kind].nameTh}...
+            </span>
+            <span className="font-mono">
+              {Math.max(0, (localGather.startedAt + localGather.durationMs - nowTick) / 1000).toFixed(1)}s
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 via-lime-400 to-amber-300 transition-all duration-75"
+              style={{
+                width: `${Math.min(
+                  100,
+                  Math.round(((nowTick - localGather.startedAt) / Math.max(1, localGather.durationMs)) * 100),
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {riftModalOpen && (
         <RiftDungeonModal
           socket={socket}
           selfState={selfState}
           party={partyState}
           onClose={() => setRiftModalOpen(false)}
+        />
+      )}
+
+      {marketOpen && (
+        <MarketplaceModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setMarketOpen(false)}
+        />
+      )}
+
+      {craftingOpen && (
+        <CraftingModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setCraftingOpen(false)}
+        />
+      )}
+
+      {bankOpen && (
+        <BankModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setBankOpen(false)}
         />
       )}
 

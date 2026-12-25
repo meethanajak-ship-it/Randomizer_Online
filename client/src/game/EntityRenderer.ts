@@ -29,9 +29,12 @@ import type {
   MonsterId,
   MonsterResist,
   MonsterSnapshot,
+  MountId,
   MutationType,
   NpcId,
   PlayerSnapshot,
+  ResourceNodeKind,
+  ResourceNodeSnapshot,
   SkillId,
   WarpPortalId,
   WorldSnapshot,
@@ -98,6 +101,15 @@ export interface ProjectedPortal {
   readonly visible: boolean;
 }
 
+export interface ProjectedResourceNode {
+  readonly id: string;
+  readonly kind: ResourceNodeKind;
+  readonly depleted: boolean;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly visible: boolean;
+}
+
 export interface ScreenPoint {
   readonly screenX: number;
   readonly screenY: number;
@@ -128,8 +140,10 @@ interface PlayerVisual {
   offHand: ItemId | null;
   head: ItemId | null;
   armor: ItemId | null;
+  mountId: MountId | null;
   maxUpgrade: number;
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  readonly mountMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   readonly upgradeRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   currentFrame: JobSpriteFrame;
   walkPhase: number;
@@ -190,6 +204,15 @@ interface DropVisual {
   readonly phase: number;
 }
 
+interface ResourceNodeVisual {
+  readonly id: string;
+  readonly kind: ResourceNodeKind;
+  readonly x: number;
+  readonly z: number;
+  depleted: boolean;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+}
+
 const CHARACTER_SIZE = 1.65;
 const HEAD_OVERLAY_HEIGHT = 2.05;
 const MAX_SNAPSHOT_BUFFER = 24;
@@ -212,6 +235,8 @@ export class EntityRenderer {
   private readonly localCharacterId: string;
 
   private readonly sharedCharGeo = new THREE.PlaneGeometry(CHARACTER_SIZE, CHARACTER_SIZE);
+  private readonly sharedMountGeo = new THREE.PlaneGeometry(1.9, 1.55);
+  private readonly sharedResourceGeo = new THREE.PlaneGeometry(1.9, 1.9);
   private readonly sharedMonsterGeo = new THREE.PlaneGeometry(1.35, 1.35);
   private readonly sharedAuraGeo = new THREE.RingGeometry(0.45, 0.65, 24);
   private readonly sharedGoldGeo = new THREE.OctahedronGeometry(0.28, 0);
@@ -223,6 +248,7 @@ export class EntityRenderer {
   private readonly playerVisuals = new Map<string, PlayerVisual>();
   private readonly monsterVisuals = new Map<string, MonsterVisual>();
   private readonly dropVisuals = new Map<string, DropVisual>();
+  private readonly resourceVisuals = new Map<string, ResourceNodeVisual>();
   private readonly npcVisuals = new Map<NpcId, NpcVisual>();
   private readonly portalVisuals = new Map<WarpPortalId, PortalPickVisual>();
   private readonly snapshotBuffer: TimedSnapshot[] = [];
@@ -356,7 +382,7 @@ export class EntityRenderer {
     this.snapshotBuffer.length = 0;
     this.selectedMonsterId = null;
     this.targetMarker.visible = false;
-    this.removeStaleVisuals(new Set(), new Set(), new Set());
+    this.removeStaleVisuals(new Set(), new Set(), new Set(), new Set());
     this.populateStaticMapMarkers(mapId);
   }
 
@@ -402,6 +428,16 @@ export class EntityRenderer {
     const targets: THREE.Object3D[] = [];
     for (const portal of this.portalVisuals.values()) {
       targets.push(portal.hitbox);
+    }
+    return targets;
+  }
+
+  getResourcePickTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    for (const node of this.resourceVisuals.values()) {
+      if (!node.depleted) {
+        targets.push(node.mesh);
+      }
     }
     return targets;
   }
@@ -521,6 +557,7 @@ export class EntityRenderer {
     drops: ProjectedDrop[];
     npcs: ProjectedNpc[];
     portals: ProjectedPortal[];
+    resourceNodes: ProjectedResourceNode[];
   } {
     const players: ProjectedPlayer[] = [];
     for (const visual of this.playerVisuals.values()) {
@@ -617,7 +654,20 @@ export class EntityRenderer {
       });
     }
 
-    return { players, monsters, drops, npcs, portals };
+    const resourceNodes: ProjectedResourceNode[] = [];
+    for (const node of this.resourceVisuals.values()) {
+      const pt = this.projectWorldPoint(camera, width, height, node.x, 2.05, node.z);
+      resourceNodes.push({
+        id: node.id,
+        kind: node.kind,
+        depleted: node.depleted,
+        screenX: pt.screenX,
+        screenY: pt.screenY,
+        visible: pt.visible,
+      });
+    }
+
+    return { players, monsters, drops, npcs, portals, resourceNodes };
   }
 
   private ensurePlayerVisual(player: PlayerSnapshot): PlayerVisual {
@@ -664,6 +714,25 @@ export class EntityRenderer {
     mesh.position.set(player.x, CHARACTER_SIZE / 2, player.z);
     this.scene.add(mesh);
 
+    const mountTex = this.sprites.getMountTexture('forest_steed');
+    const mountMat = new THREE.MeshStandardMaterial({
+      map: mountTex,
+      emissive: new THREE.Color('#ffffff'),
+      emissiveMap: mountTex,
+      emissiveIntensity: 0.25,
+      alphaTest: 0.5,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    const mountMesh = new THREE.Mesh(this.sharedMountGeo, mountMat);
+    mountMesh.castShadow = true;
+    mountMesh.receiveShadow = true;
+    mountMesh.visible = false;
+    mountMesh.position.set(player.x, 0.78, player.z);
+    this.scene.add(mountMesh);
+
     const upgradeRingMat = new THREE.MeshBasicMaterial({
       color: '#38f6ff',
       side: THREE.DoubleSide,
@@ -696,8 +765,10 @@ export class EntityRenderer {
       offHand: player.equippedVisuals?.offHand ?? null,
       head: player.equippedVisuals?.head ?? null,
       armor: player.equippedVisuals?.armor ?? null,
+      mountId: null,
       maxUpgrade: player.equippedVisuals?.maxUpgrade ?? 0,
       mesh,
+      mountMesh,
       upgradeRing,
       currentFrame: 'idle',
       walkPhase: 0,
@@ -854,15 +925,62 @@ export class EntityRenderer {
     visual.ring.material.dispose();
   }
 
+  private ensureResourceVisual(node: ResourceNodeSnapshot): ResourceNodeVisual {
+    const depleted = node.depletedUntil !== null;
+    const existing = this.resourceVisuals.get(node.id);
+    if (existing) {
+      if (existing.depleted !== depleted) {
+        existing.depleted = depleted;
+        const tex = this.sprites.getResourceNodeTexture(node.kind, depleted);
+        existing.mesh.material.map = tex;
+        existing.mesh.material.emissiveMap = tex;
+        existing.mesh.material.needsUpdate = true;
+      }
+      return existing;
+    }
+
+    const tex = this.sprites.getResourceNodeTexture(node.kind, depleted);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: new THREE.Color('#ffffff'),
+      emissiveMap: tex,
+      emissiveIntensity: 0.2,
+      alphaTest: 0.5,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    const mesh = new THREE.Mesh(this.sharedResourceGeo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.position.set(node.x, 0.95, node.z);
+    mesh.userData['resourceNodeId'] = node.id;
+    this.scene.add(mesh);
+
+    const visual: ResourceNodeVisual = {
+      id: node.id,
+      kind: node.kind,
+      x: node.x,
+      z: node.z,
+      depleted,
+      mesh,
+    };
+    this.resourceVisuals.set(node.id, visual);
+    return visual;
+  }
+
   private removeStaleVisuals(
     activePlayers: ReadonlySet<string>,
     activeMonsters: ReadonlySet<string>,
     activeDrops: ReadonlySet<string>,
+    activeResources: ReadonlySet<string>,
   ): void {
     for (const [id, visual] of this.playerVisuals.entries()) {
       if (!activePlayers.has(id)) {
-        this.scene.remove(visual.mesh, visual.upgradeRing);
+        this.scene.remove(visual.mesh, visual.mountMesh, visual.upgradeRing);
         visual.mesh.material.dispose();
+        visual.mountMesh.material.dispose();
         visual.upgradeRing.material.dispose();
         this.playerVisuals.delete(id);
       }
@@ -883,6 +1001,14 @@ export class EntityRenderer {
       if (!activeDrops.has(id)) {
         this.disposeDropVisual(visual);
         this.dropVisuals.delete(id);
+      }
+    }
+
+    for (const [id, visual] of this.resourceVisuals.entries()) {
+      if (!activeResources.has(id)) {
+        this.scene.remove(visual.mesh);
+        visual.mesh.material.dispose();
+        this.resourceVisuals.delete(id);
       }
     }
   }
@@ -927,6 +1053,7 @@ export class EntityRenderer {
     const activePlayerIds = new Set<string>();
     const activeMonsterIds = new Set<string>();
     const activeDropIds = new Set<string>();
+    const activeResourceIds = new Set<string>();
     let localPos: { x: number; z: number } | null = null;
 
     // Players
@@ -939,11 +1066,34 @@ export class EntityRenderer {
       const z = prev ? THREE.MathUtils.lerp(prev.z, targetPlayer.z, alpha) : targetPlayer.z;
 
       const isDead = targetPlayer.state === 'dead';
-      visual.mesh.position.set(x, isDead ? 0.35 : CHARACTER_SIZE / 2, z);
+      const nextMount = !isDead ? (targetPlayer.mountId ?? null) : null;
+      const gallopBounce =
+        nextMount && targetPlayer.state === 'moving' ? Math.abs(Math.sin(elapsedSec * 12)) * 0.12 : 0;
+      const riderY = isDead ? 0.35 : CHARACTER_SIZE / 2 + (nextMount ? 0.34 + gallopBounce : 0);
+
+      visual.mesh.position.set(x, riderY, z);
       visual.mesh.rotation.set(isDead ? -Math.PI / 2.2 : 0, cameraYaw, 0);
 
       visual.facing = targetPlayer.facing;
       visual.mesh.scale.x = targetPlayer.facing < 0 ? -1 : 1;
+
+      if (nextMount !== visual.mountId) {
+        visual.mountId = nextMount;
+        if (nextMount) {
+          const mTex = this.sprites.getMountTexture(nextMount);
+          visual.mountMesh.material.map = mTex;
+          visual.mountMesh.material.emissiveMap = mTex;
+          visual.mountMesh.material.needsUpdate = true;
+        }
+      }
+      if (nextMount) {
+        visual.mountMesh.visible = true;
+        visual.mountMesh.position.set(x, 0.76 + gallopBounce, z + 0.04);
+        visual.mountMesh.rotation.set(0, cameraYaw, 0);
+        visual.mountMesh.scale.x = targetPlayer.facing < 0 ? -1 : 1;
+      } else {
+        visual.mountMesh.visible = false;
+      }
 
       let nextFrame: JobSpriteFrame = 'idle';
       if (targetPlayer.state === 'moving' || targetPlayer.state === 'attacking') {
@@ -1074,6 +1224,13 @@ export class EntityRenderer {
       visual.ring.scale.set(ringPulse, ringPulse, 1);
     }
 
+    // Resource Nodes (Heartwood Gathering trees, ores, herbs)
+    for (const node of newer.snapshot.resourceNodes ?? []) {
+      activeResourceIds.add(node.id);
+      const visual = this.ensureResourceVisual(node);
+      visual.mesh.rotation.set(0, cameraYaw, 0);
+    }
+
     // Keep NPC billboards facing the camera horizontally with gentle ring pulse
     for (const npc of this.npcVisuals.values()) {
       npc.mesh.rotation.set(0, cameraYaw, 0);
@@ -1081,14 +1238,15 @@ export class EntityRenderer {
       npc.ring.scale.set(pulse, pulse, 1);
     }
 
-    this.removeStaleVisuals(activePlayerIds, activeMonsterIds, activeDropIds);
+    this.removeStaleVisuals(activePlayerIds, activeMonsterIds, activeDropIds, activeResourceIds);
     return localPos;
   }
 
   dispose(): void {
     for (const visual of this.playerVisuals.values()) {
-      this.scene.remove(visual.mesh, visual.upgradeRing);
+      this.scene.remove(visual.mesh, visual.mountMesh, visual.upgradeRing);
       visual.mesh.material.dispose();
+      visual.mountMesh.material.dispose();
       visual.upgradeRing.material.dispose();
     }
     this.playerVisuals.clear();
@@ -1105,11 +1263,19 @@ export class EntityRenderer {
     }
     this.dropVisuals.clear();
 
+    for (const visual of this.resourceVisuals.values()) {
+      this.scene.remove(visual.mesh);
+      visual.mesh.material.dispose();
+    }
+    this.resourceVisuals.clear();
+
     this.scene.remove(this.targetMarker);
     this.targetMarker.geometry.dispose();
     this.targetMarker.material.dispose();
 
     this.sharedCharGeo.dispose();
+    this.sharedMountGeo.dispose();
+    this.sharedResourceGeo.dispose();
     this.sharedMonsterGeo.dispose();
     this.sharedAuraGeo.dispose();
     this.sharedGoldGeo.dispose();

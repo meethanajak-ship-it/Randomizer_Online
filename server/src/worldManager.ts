@@ -17,16 +17,19 @@ import type {
   BossAoeDetonateEvent,
   CastEvent,
   ChaosAffix,
+  CraftRecipeId,
   DamageEvent,
   DiceResult,
   FieldEventId,
   FieldState,
+  GatherProgressEvent,
   HotbarSlot,
   ItemId,
   JobId,
   LevelUpEvent,
   MapId,
   MonsterId,
+  MountId,
   MoveDirIntent,
   MutationType,
   NoticeCode,
@@ -78,6 +81,8 @@ export interface WorldManagerCallbacks {
   readonly onDamage?: (room: string, event: DamageEvent) => void;
   readonly onCastStart?: (room: string, event: CastEvent) => void;
   readonly onCastCancel?: (room: string, casterId: string) => void;
+  readonly onGatherStart?: (socketId: string, event: GatherProgressEvent) => void;
+  readonly onGatherCancel?: (socketId: string) => void;
   readonly onLevelUp?: (room: string, event: LevelUpEvent) => void;
   readonly onFieldShift?: (room: string, field: FieldState) => void;
   readonly onAnnounce?: (room: string, announcement: WorldAnnouncement) => void;
@@ -143,6 +148,8 @@ export class WorldManager {
       onDamage: (_mapId, event) => this.callbacks.onDamage?.(room, event),
       onCastStart: (_mapId, event) => this.callbacks.onCastStart?.(room, event),
       onCastCancel: (_mapId, casterId) => this.callbacks.onCastCancel?.(room, casterId),
+      onGatherStart: (socketId, event) => this.callbacks.onGatherStart?.(socketId, event),
+      onGatherCancel: (socketId) => this.callbacks.onGatherCancel?.(socketId),
       onLevelUp: (_mapId, event) => this.callbacks.onLevelUp?.(room, event),
       onFieldShift: (_mapId, field) => this.callbacks.onFieldShift?.(room, field),
       onAnnounce: (_mapId, ann) => this.callbacks.onAnnounce?.(room, ann),
@@ -542,6 +549,40 @@ export class WorldManager {
     now: number = Date.now(),
   ): boolean {
     return this.getPlayerLoop(characterId)?.useSkill(characterId, skillId, targetId, now) ?? false;
+  }
+
+  startGather(characterId: string, nodeId: string, now: number = Date.now()): boolean {
+    return this.getPlayerLoop(characterId)?.startGather(characterId, nodeId, now) ?? false;
+  }
+
+  craftItem(characterId: string, recipeId: CraftRecipeId): AckResult<SelfState> {
+    const loop = this.getPlayerLoop(characterId);
+    if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return loop.craftItem(characterId, recipeId);
+  }
+
+  toggleMount(
+    characterId: string,
+    mountId?: MountId | null,
+  ): AckResult<{ activeMount: MountId | null }> {
+    const loop = this.getPlayerLoop(characterId);
+    if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return loop.toggleMount(characterId, mountId);
+  }
+
+  creditOnlineSeller(sellerCharacterId: string, netGold: number, itemName: string): boolean {
+    const loop = this.getPlayerLoop(sellerCharacterId);
+    const seller = loop?.getPlayer(sellerCharacterId);
+    if (!loop || !seller) return false;
+    seller.gold += netGold;
+    this.callbacks.onSaveCharacter?.(loop.toPersistPayload(seller), 'shop');
+    this.callbacks.onSelfUpdate?.(seller.socketId, loop.toSelfState(seller));
+    this.callbacks.onNotice?.(
+      seller.socketId,
+      'invalid_intent',
+      `💰 ขาย ${itemName} ในตลาดกลางออกแล้ว! ได้รับ +${netGold.toLocaleString()} Gold (หักภาษี 5%)`,
+    );
+    return true;
   }
 
   useItem(characterId: string, itemId: ItemId, now: number = Date.now()): boolean {

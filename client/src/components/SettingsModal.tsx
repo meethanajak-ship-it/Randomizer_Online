@@ -316,6 +316,46 @@ export function SettingsModal({
           {/* GRAPHICS TAB */}
           {tab === 'graphics' && (
             <div className="space-y-3">
+              {/* Visual & Camera Style (HD-2D vs Heartwood Online Classic Top-Down) */}
+              <div className="rounded-xl border border-emerald-400/45 bg-emerald-950/20 p-3.5">
+                <div className="text-xs font-black text-emerald-300 mb-2">
+                  🎥 สไตล์มุมกล้อง & ภาพกราฟิก (Visual Style)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'hd2d',
+                        label: '✨ HD-2D Octopath (มุมเฉียง + DoF)',
+                        sub: 'มุมกล้องเฉียงแบบ Octopath Traveler พร้อม Tilt-Shift หน้าชัดหลังเบลอ',
+                      },
+                      {
+                        id: 'heartwood',
+                        label: '🌲 Heartwood Classic (มุมสูงพิกเซลคมชัด)',
+                        sub: 'มุมกล้อง Top-Down แบบ Heartwood Online ภาพพิกเซลคมกริบสีสดใส อ่านง่ายสุดๆ',
+                      },
+                    ] as const
+                  ).map((mode) => {
+                    const active = settings.graphics.cameraStyle === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => onUpdateGraphics({ cameraStyle: mode.id })}
+                        className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                          active
+                            ? 'border-emerald-400 bg-emerald-500/20 shadow-[0_0_16px_rgba(52,211,153,0.25)]'
+                            : 'border-slate-700/80 bg-slate-950/70 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="text-xs font-black text-white">{mode.label}</div>
+                        <div className="text-[10px] text-slate-300 mt-0.5">{mode.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Presets */}
               <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
                 <div className="flex items-center justify-between gap-2 mb-2.5">

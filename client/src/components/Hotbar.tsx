@@ -87,6 +87,22 @@ function getItemIcon(itemId: ItemId): string {
       return '💾';
     case 'chaos_dice':
       return '🎲';
+    case 'oak_log':
+    case 'sakura_log':
+      return '🪵';
+    case 'iron_ore':
+    case 'hell_ore_chunk':
+      return '🪨';
+    case 'cyber_crystal_ore':
+      return '💎';
+    case 'moon_herb_leaf':
+      return '🌿';
+    case 'mount_forest_steed':
+      return '🐎';
+    case 'mount_shadow_wolf':
+      return '🐺';
+    case 'mount_cyber_hoverbike':
+      return '🏍️';
     case 'neon_visor':
       return '🕶️';
     case 'arcane_grimoire':

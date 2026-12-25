@@ -15,6 +15,7 @@ interface HotbarProps {
   readonly approxServerNow: number;
   readonly onTriggerSlot: (slot: HotbarSlot) => void;
   readonly onSetSlot: (slotIndex: number, slot: HotbarSlot) => void;
+  readonly onHide?: () => void;
 }
 
 const SKILL_ICON: Readonly<Record<SkillId, string>> = {
@@ -137,6 +138,7 @@ export function Hotbar({
   approxServerNow,
   onTriggerSlot,
   onSetSlot,
+  onHide,
 }: HotbarProps) {
   const [editingSlot, setEditingSlot] = useState<number | null>(null);
   const [editMode, setEditMode] = useState<boolean>(false);
@@ -428,11 +430,22 @@ export function Hotbar({
         >
           ⚙
         </button>
+
+        {onHide && (
+          <button
+            type="button"
+            title="ซ่อนแถบคีย์ลัด 1–9"
+            onClick={onHide}
+            className="w-7 h-10 sm:h-11 rounded-lg border border-slate-800 bg-slate-900/70 flex items-center justify-center text-[11px] font-bold text-slate-500 hover:text-white hover:border-slate-600 transition cursor-pointer"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       {/* Ultra-slim key hint */}
       <div className="hidden md:block rounded-lg bg-slate-950/65 px-2.5 py-0.5 text-[10px] text-slate-400">
-        1–9 คีย์ลัด (คลิกขวาจัดช่อง) • J เปลี่ยนอาชีพ • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • P ปาร์ตี้
+        1–9 คีย์ลัด • J อาชีพ • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • O ตั้งค่า • F9 ซ่อน UI
       </div>
     </section>
   );

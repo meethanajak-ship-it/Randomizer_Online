@@ -273,10 +273,15 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
 interface QuestMiniTrackerProps {
   readonly selfState: SelfState;
   readonly onOpenQuestPanel: () => void;
+  readonly onHide?: () => void;
 }
 
 /** Compact non-intrusive tracker under Top-Right HUD showing active quest progress. */
-export function QuestMiniTracker({ selfState, onOpenQuestPanel }: QuestMiniTrackerProps) {
+export function QuestMiniTracker({
+  selfState,
+  onOpenQuestPanel,
+  onHide,
+}: QuestMiniTrackerProps) {
   const progressMap = selfState.questProgress ?? {};
 
   // Find active quest first
@@ -303,44 +308,70 @@ export function QuestMiniTracker({ selfState, onOpenQuestPanel }: QuestMiniTrack
     const progress = progressMap[activeId]?.progress ?? 0;
     const ready = progress >= def.targetCount;
     return (
-      <button
-        type="button"
-        onClick={onOpenQuestPanel}
-        className={`pointer-events-auto rounded-xl border backdrop-blur-md px-3 py-2 text-left shadow-lg transition cursor-pointer max-w-[260px] ${
+      <div
+        className={`pointer-events-auto rounded-xl border backdrop-blur-md px-3 py-2 text-left shadow-lg transition max-w-[270px] flex items-start gap-2 ${
           ready
             ? 'border-amber-300 bg-amber-950/85 text-amber-100 animate-pulse'
             : 'border-cyan-500/40 bg-slate-950/75 text-slate-200 hover:border-cyan-400'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 text-[11px] font-black">
-          <span className="truncate">📜 {def.nameTh}</span>
-          <span className="font-mono text-amber-300 shrink-0">
-            {progress}/{def.targetCount}
-          </span>
-        </div>
-        <div className="text-[10px] text-slate-300 mt-0.5 truncate">
-          {ready
-            ? '🎁 สำเร็จแล้ว! คลิกเพื่อรับอุปกรณ์ประจำอาชีพ'
-            : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[JOBS[selfState.job].family].itemId].name}`}
-        </div>
-      </button>
+        <button
+          type="button"
+          onClick={onOpenQuestPanel}
+          className="min-w-0 flex-1 text-left cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+            <span className="truncate">📜 {def.nameTh}</span>
+            <span className="font-mono text-amber-300 shrink-0">
+              {progress}/{def.targetCount}
+            </span>
+          </div>
+          <div className="text-[10px] text-slate-300 mt-0.5 truncate">
+            {ready
+              ? '🎁 สำเร็จแล้ว! คลิกเพื่อรับอุปกรณ์ประจำอาชีพ'
+              : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[JOBS[selfState.job].family].itemId].name}`}
+          </div>
+        </button>
+        {onHide && (
+          <button
+            type="button"
+            title="ซ่อนหน้าต่างติดตามเควส"
+            onClick={onHide}
+            className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        )}
+      </div>
     );
   }
 
   const nextDef = nextAvailableId ? QUESTS[nextAvailableId] : null;
   if (!nextDef) return null;
   return (
-    <button
-      type="button"
-      onClick={onOpenQuestPanel}
-      className="pointer-events-auto rounded-xl border border-amber-400/60 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 text-left shadow-lg hover:bg-amber-950/50 transition cursor-pointer max-w-[260px]"
-    >
-      <div className="text-[11px] font-black text-amber-300">
-        📜 เควสใหม่พร้อมรับ! [Q]
-      </div>
-      <div className="text-[10px] text-slate-300 truncate">
-        {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[JOBS[selfState.job].family].itemId].name}
-      </div>
-    </button>
+    <div className="pointer-events-auto rounded-xl border border-amber-400/60 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 text-left shadow-lg hover:bg-amber-950/50 transition max-w-[270px] flex items-start gap-2">
+      <button
+        type="button"
+        onClick={onOpenQuestPanel}
+        className="min-w-0 flex-1 text-left cursor-pointer"
+      >
+        <div className="text-[11px] font-black text-amber-300">
+          📜 เควสใหม่พร้อมรับ! [Q]
+        </div>
+        <div className="text-[10px] text-slate-300 truncate">
+          {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[JOBS[selfState.job].family].itemId].name}
+        </div>
+      </button>
+      {onHide && (
+        <button
+          type="button"
+          title="ซ่อนหน้าต่างติดตามเควส"
+          onClick={onHide}
+          className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer shrink-0"
+        >
+          ✕
+        </button>
+      )}
+    </div>
   );
 }

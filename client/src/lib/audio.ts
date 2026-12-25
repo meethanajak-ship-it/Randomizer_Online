@@ -1,8 +1,9 @@
 /**
- * Procedural Web Audio API SFX synthesizer for RANDOMIZER ONLINE (Phase 5).
- * Generates crisp retro × sci-fi sound effects without external audio assets.
- * Respects browser autoplay rules and persists mute state in localStorage.
+ * Procedural Web Audio API SFX synthesizer for RANDOMIZER ONLINE.
+ * Supports multi-channel volume mixing (Master, Combat, UI/Items, Events/Level-Up),
+ * browser autoplay unlocking, and live audio preview from the in-game Settings menu.
  */
+import type { AudioSettings } from './settings';
 
 export type SfxKind =
   | 'hit'
@@ -21,8 +22,28 @@ export type SfxKind =
   | 'warp'
   | 'skillUp';
 
+export type AudioChannel = 'combat' | 'ui' | 'event';
+
 const MUTE_STORAGE_KEY = 'randomizer_online_muted';
-const MASTER_VOLUME = 0.22;
+const BASE_MASTER_GAIN = 0.28;
+
+const SFX_CHANNEL: Readonly<Record<SfxKind, AudioChannel>> = {
+  hit: 'combat',
+  crit: 'combat',
+  miss: 'combat',
+  skill: 'combat',
+  castStart: 'combat',
+  bossWarn: 'combat',
+  bossSlam: 'combat',
+  heal: 'ui',
+  pickup: 'ui',
+  diceRoll: 'ui',
+  warp: 'ui',
+  skillUp: 'ui',
+  levelUp: 'event',
+  fieldShift: 'event',
+  legendary: 'event',
+};
 
 const MIN_GAP_MS: Readonly<Record<SfxKind, number>> = {
   hit: 55,
@@ -54,10 +75,38 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private muted: boolean = readInitialMute();
+  private masterVolume = 0.8;
+  private readonly channelVolumes: Record<AudioChannel, number> = {
+    combat: 0.85,
+    ui: 0.8,
+    event: 0.9,
+  };
   private readonly lastPlayedAt: Partial<Record<SfxKind, number>> = {};
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  private computeMasterGain(): number {
+    return this.muted ? 0 : BASE_MASTER_GAIN * this.masterVolume;
+  }
+
+  applySettings(settings: AudioSettings): void {
+    this.muted = settings.muted;
+    this.masterVolume = Math.max(0, Math.min(1, settings.masterVolume / 100));
+    this.channelVolumes.combat = Math.max(0, Math.min(1, settings.combatVolume / 100));
+    this.channelVolumes.ui = Math.max(0, Math.min(1, settings.uiVolume / 100));
+    this.channelVolumes.event = Math.max(0, Math.min(1, settings.eventVolume / 100));
+
+    try {
+      window.localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
+    } catch {
+      // Ignore storage failures in private/restricted browsers.
+    }
+
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.computeMasterGain(), this.ctx.currentTime, 0.015);
+    }
   }
 
   setMuted(next: boolean): void {
@@ -68,7 +117,7 @@ class SoundEngine {
       // Ignore storage failures in private/restricted browsers.
     }
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(next ? 0 : MASTER_VOLUME, this.ctx.currentTime, 0.015);
+      this.master.gain.setTargetAtTime(this.computeMasterGain(), this.ctx.currentTime, 0.015);
     }
   }
 
@@ -92,14 +141,18 @@ class SoundEngine {
     if (!this.ctx) {
       this.ctx = new window.AudioContext();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : MASTER_VOLUME;
+      this.master.gain.value = this.computeMasterGain();
       this.master.connect(this.ctx.destination);
     }
     return this.ctx;
   }
 
   play(kind: SfxKind): void {
-    if (this.muted) return;
+    if (this.muted || this.masterVolume <= 0) return;
+    const channel = SFX_CHANNEL[kind];
+    const chVol = this.channelVolumes[channel];
+    if (chVol <= 0) return;
+
     const nowMs = performance.now();
     const prevMs = this.lastPlayedAt[kind] ?? 0;
     if (nowMs - prevMs < MIN_GAP_MS[kind]) return;
@@ -113,79 +166,90 @@ class SoundEngine {
     }
 
     const t = ctx.currentTime;
+    const tone = (
+      type: OscillatorType,
+      startFreq: number,
+      endFreq: number,
+      startTime: number,
+      durationSec: number,
+      peakGain: number,
+    ): void => {
+      this.tone(ctx, master, type, startFreq, endFreq, startTime, durationSec, peakGain * chVol);
+    };
+
     switch (kind) {
       case 'hit':
-        this.tone(ctx, master, 'square', 220, 95, t, 0.075, 0.55);
-        this.tone(ctx, master, 'triangle', 140, 60, t, 0.06, 0.45);
+        tone('square', 220, 95, t, 0.075, 0.55);
+        tone('triangle', 140, 60, t, 0.06, 0.45);
         break;
       case 'crit':
-        this.tone(ctx, master, 'sawtooth', 520, 880, t, 0.08, 0.55);
-        this.tone(ctx, master, 'square', 880, 1320, t + 0.05, 0.12, 0.5);
-        this.tone(ctx, master, 'triangle', 180, 70, t, 0.1, 0.5);
+        tone('sawtooth', 520, 880, t, 0.08, 0.55);
+        tone('square', 880, 1320, t + 0.05, 0.12, 0.5);
+        tone('triangle', 180, 70, t, 0.1, 0.5);
         break;
       case 'miss':
-        this.tone(ctx, master, 'sine', 340, 180, t, 0.08, 0.25);
+        tone('sine', 340, 180, t, 0.08, 0.25);
         break;
       case 'skill':
-        this.tone(ctx, master, 'sawtooth', 320, 760, t, 0.12, 0.4);
-        this.tone(ctx, master, 'square', 640, 420, t + 0.07, 0.1, 0.35);
+        tone('sawtooth', 320, 760, t, 0.12, 0.4);
+        tone('square', 640, 420, t + 0.07, 0.1, 0.35);
         break;
       case 'castStart':
-        this.tone(ctx, master, 'sine', 280, 560, t, 0.28, 0.32);
-        this.tone(ctx, master, 'triangle', 420, 840, t + 0.04, 0.24, 0.2);
+        tone('sine', 280, 560, t, 0.28, 0.32);
+        tone('triangle', 420, 840, t + 0.04, 0.24, 0.2);
         break;
       case 'heal':
-        this.tone(ctx, master, 'sine', 523.25, 523.25, t, 0.1, 0.4);
-        this.tone(ctx, master, 'sine', 659.25, 659.25, t + 0.07, 0.1, 0.4);
-        this.tone(ctx, master, 'sine', 783.99, 1046.5, t + 0.14, 0.18, 0.45);
+        tone('sine', 523.25, 523.25, t, 0.1, 0.4);
+        tone('sine', 659.25, 659.25, t + 0.07, 0.1, 0.4);
+        tone('sine', 783.99, 1046.5, t + 0.14, 0.18, 0.45);
         break;
       case 'pickup':
-        this.tone(ctx, master, 'square', 987.77, 987.77, t, 0.065, 0.32);
-        this.tone(ctx, master, 'square', 1318.51, 1318.51, t + 0.065, 0.14, 0.36);
+        tone('square', 987.77, 987.77, t, 0.065, 0.32);
+        tone('square', 1318.51, 1318.51, t + 0.065, 0.14, 0.36);
         break;
       case 'levelUp': {
         const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
         notes.forEach((freq, i) => {
-          this.tone(ctx, master, 'triangle', freq, freq, t + i * 0.085, 0.24, 0.5);
-          this.tone(ctx, master, 'square', freq * 0.5, freq * 0.5, t + i * 0.085, 0.22, 0.18);
+          tone('triangle', freq, freq, t + i * 0.085, 0.24, 0.5);
+          tone('square', freq * 0.5, freq * 0.5, t + i * 0.085, 0.22, 0.18);
         });
         break;
       }
       case 'diceRoll': {
         const pips = [420, 560, 480, 680, 820, 1080];
         pips.forEach((freq, i) => {
-          this.tone(ctx, master, 'square', freq, freq * 1.08, t + i * 0.045, 0.04, 0.3);
+          tone('square', freq, freq * 1.08, t + i * 0.045, 0.04, 0.3);
         });
         break;
       }
       case 'fieldShift':
-        this.tone(ctx, master, 'sawtooth', 110, 55, t, 0.55, 0.45);
-        this.tone(ctx, master, 'sine', 220, 660, t + 0.12, 0.48, 0.35);
+        tone('sawtooth', 110, 55, t, 0.55, 0.45);
+        tone('sine', 220, 660, t + 0.12, 0.48, 0.35);
         break;
       case 'bossWarn':
-        this.tone(ctx, master, 'sawtooth', 165, 110, t, 0.24, 0.45);
-        this.tone(ctx, master, 'sawtooth', 165, 98, t + 0.28, 0.28, 0.5);
+        tone('sawtooth', 165, 110, t, 0.24, 0.45);
+        tone('sawtooth', 165, 98, t + 0.28, 0.28, 0.5);
         break;
       case 'bossSlam':
-        this.tone(ctx, master, 'sawtooth', 130, 32, t, 0.42, 0.72);
-        this.tone(ctx, master, 'triangle', 95, 28, t + 0.03, 0.48, 0.7);
-        this.tone(ctx, master, 'square', 220, 52, t, 0.2, 0.35);
+        tone('sawtooth', 130, 32, t, 0.42, 0.72);
+        tone('triangle', 95, 28, t + 0.03, 0.48, 0.7);
+        tone('square', 220, 52, t, 0.2, 0.35);
         break;
       case 'legendary': {
         const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
         chord.forEach((freq, i) => {
-          this.tone(ctx, master, 'triangle', freq, freq, t + i * 0.075, 0.42, 0.48);
-          this.tone(ctx, master, 'sine', freq * 0.5, freq * 0.5, t + i * 0.075, 0.38, 0.28);
+          tone('triangle', freq, freq, t + i * 0.075, 0.42, 0.48);
+          tone('sine', freq * 0.5, freq * 0.5, t + i * 0.075, 0.38, 0.28);
         });
         break;
       }
       case 'warp':
-        this.tone(ctx, master, 'sine', 220, 880, t, 0.36, 0.42);
-        this.tone(ctx, master, 'triangle', 440, 1320, t + 0.08, 0.32, 0.36);
+        tone('sine', 220, 880, t, 0.36, 0.42);
+        tone('triangle', 440, 1320, t + 0.08, 0.32, 0.36);
         break;
       case 'skillUp':
-        this.tone(ctx, master, 'triangle', 587.33, 587.33, t, 0.09, 0.38);
-        this.tone(ctx, master, 'triangle', 880, 1174.66, t + 0.08, 0.2, 0.44);
+        tone('triangle', 587.33, 587.33, t, 0.09, 0.38);
+        tone('triangle', 880, 1174.66, t + 0.08, 0.2, 0.44);
         break;
     }
   }
@@ -200,6 +264,7 @@ class SoundEngine {
     durationSec: number,
     peakGain: number,
   ): void {
+    const safeGain = Math.max(0.0002, peakGain);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
@@ -209,7 +274,7 @@ class SoundEngine {
     }
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(peakGain, startTime + Math.min(0.012, durationSec * 0.2));
+    gain.gain.linearRampToValueAtTime(safeGain, startTime + Math.min(0.012, durationSec * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
 
     osc.connect(gain);

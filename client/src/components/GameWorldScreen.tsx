@@ -46,6 +46,19 @@ import {
   type ProjectedPortal,
 } from '../game/GameEngine';
 import { soundEngine } from '../lib/audio';
+import {
+  DEFAULT_GAME_SETTINGS,
+  DEFAULT_UI_VISIBILITY,
+  GRAPHICS_PRESETS,
+  loadGameSettings,
+  saveGameSettings,
+  type AudioSettings,
+  type GameSettings,
+  type GraphicsPreset,
+  type GraphicsSettings,
+  type UiPanelKey,
+  type UiVisibilitySettings,
+} from '../lib/settings';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
 import { ChatBox } from './ChatBox';
 import { GmToolsDrawer } from './GmToolsDrawer';
@@ -56,12 +69,14 @@ import { JobAdvanceModal } from './JobAdvanceModal';
 import { NpcShopModal } from './NpcShopModal';
 import { PartyPanel } from './PartyPanel';
 import { QuestMiniTracker, QuestPanel } from './QuestPanel';
+import { SettingsModal, type AccountInfo } from './SettingsModal';
 import { SkillTreeModal } from './SkillTreeModal';
 import { StatusChaosModal } from './StatusChaosModal';
 
 interface GameWorldScreenProps {
   readonly socket: GameClientSocket;
   readonly selfState: SelfState;
+  readonly account: AccountInfo;
   readonly initialSnapshot: WorldSnapshot | null;
   readonly onChangeCharacter: () => void;
   readonly onLogout: () => void;
@@ -145,9 +160,20 @@ function computeDirFromKeys(pressed: ReadonlySet<string>): MoveDirIntent {
   return { dx, dz };
 }
 
+const HIDDEN_PANEL_CHIPS: ReadonlyArray<{ readonly key: UiPanelKey; readonly label: string }> = [
+  { key: 'characterHud', label: '🪪 ตัวละคร' },
+  { key: 'topRightBar', label: '🗺️ แถบแมป' },
+  { key: 'fieldBanner', label: '🌙 แบนเนอร์' },
+  { key: 'questTracker', label: '📜 เควส' },
+  { key: 'partyPanel', label: '👥 ปาร์ตี้' },
+  { key: 'chatBox', label: '💬 แชต' },
+  { key: 'hotbar', label: '⚡ Hotbar' },
+];
+
 export function GameWorldScreen({
   socket,
   selfState,
+  account,
   initialSnapshot,
   onChangeCharacter,
   onLogout,
@@ -177,7 +203,13 @@ export function GameWorldScreen({
   const seenTelegraphIdsRef = useRef<Set<string>>(new Set());
 
   const [dayNight, setDayNight] = useState<DayNightMode>('day');
-  const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    const loaded = loadGameSettings();
+    soundEngine.applySettings(loaded.audio);
+    return loaded;
+  });
+  const [fps, setFps] = useState<number>(0);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [statusModalOpen, setStatusModalOpen] = useState<boolean>(
     () => selfState.pendingAffix !== null,
   );
@@ -190,6 +222,9 @@ export function GameWorldScreen({
   const [partyState, setPartyState] = useState<PartyState | null>(null);
   const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInviteEvent | null>(null);
   const [partyPickerOpen, setPartyPickerOpen] = useState<boolean>(false);
+
+  const settingsRef = useRef<GameSettings>(settings);
+  settingsRef.current = settings;
 
   const [playersMeta, setPlayersMeta] = useState<OverlayPlayerMeta[]>([]);
   const [monstersMeta, setMonstersMeta] = useState<OverlayMonsterMeta[]>([]);
@@ -231,10 +266,79 @@ export function GameWorldScreen({
     emitMoveDir({ dx: 0, dz: 0 });
   }, [emitMoveDir]);
 
+  const updateAudioSettings = useCallback((patch: Partial<AudioSettings>): void => {
+    setSettings((prev) => {
+      const next: GameSettings = {
+        ...prev,
+        audio: { ...prev.audio, ...patch },
+      };
+      soundEngine.applySettings(next.audio);
+      saveGameSettings(next);
+      return next;
+    });
+  }, []);
+
+  const updateGraphicsSettings = useCallback((patch: Partial<GraphicsSettings>): void => {
+    setSettings((prev) => {
+      const next: GameSettings = {
+        ...prev,
+        graphics: { ...prev.graphics, ...patch },
+      };
+      engineRef.current?.applyGraphicsSettings(next.graphics);
+      saveGameSettings(next);
+      return next;
+    });
+  }, []);
+
+  const applyGraphicsPreset = useCallback((preset: Exclude<GraphicsPreset, 'custom'>): void => {
+    const presetValues = GRAPHICS_PRESETS[preset];
+    setSettings((prev) => {
+      const next: GameSettings = {
+        ...prev,
+        graphics: {
+          ...prev.graphics,
+          ...presetValues,
+        },
+      };
+      engineRef.current?.applyGraphicsSettings(next.graphics);
+      saveGameSettings(next);
+      return next;
+    });
+  }, []);
+
+  const updateUiSettings = useCallback((patch: Partial<UiVisibilitySettings>): void => {
+    setSettings((prev) => {
+      const next: GameSettings = {
+        ...prev,
+        ui: { ...prev.ui, ...patch },
+      };
+      saveGameSettings(next);
+      return next;
+    });
+  }, []);
+
+  const resetAllSettings = useCallback((): void => {
+    setSettings(DEFAULT_GAME_SETTINGS);
+    soundEngine.applySettings(DEFAULT_GAME_SETTINGS.audio);
+    engineRef.current?.applyGraphicsSettings(DEFAULT_GAME_SETTINGS.graphics);
+    saveGameSettings(DEFAULT_GAME_SETTINGS);
+    setNotice('↺ รีเซ็ตการตั้งค่าเสียง กราฟิก และหน้าต่าง UI เป็นค่าเริ่มต้นแล้ว');
+  }, []);
+
+  const closeAllModals = useCallback((): void => {
+    setStatusModalOpen(false);
+    setInventoryOpen(false);
+    setActiveShopNpcId(null);
+    setSkillTreeOpen(false);
+    setQuestOpen(false);
+    setJobAdvanceOpen(false);
+    setSettingsOpen(false);
+  }, []);
+
   const toggleMute = useCallback((): void => {
     soundEngine.unlock();
-    setMuted(soundEngine.toggleMute());
-  }, []);
+    updateAudioSettings({ muted: !settingsRef.current.audio.muted });
+  }, [updateAudioSettings]);
 
   const triggerHotbarSlot = useCallback(
     (slot: HotbarSlot): void => {
@@ -348,6 +452,9 @@ export function GameWorldScreen({
             socket.emit('move:to', { x: portal.x, z: portal.z });
             setNotice(`กำลังเดินเข้าประตูวาร์ปไปยัง ${portal.label} (${portal.labelTh})...`);
           }
+        },
+        onFpsUpdate: (nextFps: number) => {
+          setFps(nextFps);
         },
         onProjectEntities: (
           projectedPlayers: readonly ProjectedPlayer[],
@@ -485,6 +592,7 @@ export function GameWorldScreen({
     }
 
     engineRef.current = engine;
+    engine.applyGraphicsSettings(settingsRef.current.graphics);
     if (initialSnapshotRef.current) {
       engine.pushSnapshot(initialSnapshotRef.current);
       setFieldState(initialSnapshotRef.current.field);
@@ -807,69 +915,73 @@ export function GameWorldScreen({
         return;
       }
 
+      if (event.code === 'F9') {
+        event.preventDefault();
+        updateUiSettings({ hudVisible: !settingsRef.current.ui.hudVisible });
+        return;
+      }
+
+      if (event.code === 'KeyO') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        const nextOpen = !settingsOpen;
+        closeAllModals();
+        setSettingsOpen(nextOpen);
+        return;
+      }
+
       if (event.code === 'KeyC') {
         event.preventDefault();
         stopKeyboardMovement();
-        setInventoryOpen(false);
-        setActiveShopNpcId(null);
-        setSkillTreeOpen(false);
-        setQuestOpen(false);
-        setJobAdvanceOpen(false);
-        setStatusModalOpen((prev) => !prev);
+        const nextOpen = !statusModalOpen;
+        closeAllModals();
+        setStatusModalOpen(nextOpen);
         return;
       }
 
       if (event.code === 'KeyK') {
         event.preventDefault();
         stopKeyboardMovement();
-        setStatusModalOpen(false);
-        setInventoryOpen(false);
-        setActiveShopNpcId(null);
-        setQuestOpen(false);
-        setJobAdvanceOpen(false);
-        setSkillTreeOpen((prev) => !prev);
+        const nextOpen = !skillTreeOpen;
+        closeAllModals();
+        setSkillTreeOpen(nextOpen);
         return;
       }
 
       if (event.code === 'KeyJ') {
         event.preventDefault();
         stopKeyboardMovement();
-        setStatusModalOpen(false);
-        setInventoryOpen(false);
-        setActiveShopNpcId(null);
-        setSkillTreeOpen(false);
-        setQuestOpen(false);
-        setJobAdvanceOpen((prev) => !prev);
+        const nextOpen = !jobAdvanceOpen;
+        closeAllModals();
+        setJobAdvanceOpen(nextOpen);
         return;
       }
 
       if (event.code === 'KeyQ') {
         event.preventDefault();
         stopKeyboardMovement();
-        setStatusModalOpen(false);
-        setInventoryOpen(false);
-        setActiveShopNpcId(null);
-        setSkillTreeOpen(false);
-        setJobAdvanceOpen(false);
-        setQuestOpen((prev) => !prev);
+        const nextOpen = !questOpen;
+        closeAllModals();
+        setQuestOpen(nextOpen);
         return;
       }
 
       if (event.code === 'KeyI') {
         event.preventDefault();
         stopKeyboardMovement();
-        setStatusModalOpen(false);
-        setActiveShopNpcId(null);
-        setSkillTreeOpen(false);
-        setQuestOpen(false);
-        setJobAdvanceOpen(false);
-        setInventoryOpen((prev) => !prev);
+        const nextOpen = !inventoryOpen;
+        closeAllModals();
+        setInventoryOpen(nextOpen);
         return;
       }
 
       if (event.code === 'KeyP') {
         event.preventDefault();
-        setPartyPickerOpen((prev) => !prev);
+        if (!settingsRef.current.ui.hudVisible || !settingsRef.current.ui.partyPanel) {
+          updateUiSettings({ hudVisible: true, partyPanel: true });
+        } else {
+          setPartyPickerOpen((prev) => !prev);
+        }
         return;
       }
 
@@ -883,14 +995,10 @@ export function GameWorldScreen({
         if (nearNpc) {
           stopKeyboardMovement();
           soundEngine.play('pickup');
-          setStatusModalOpen(false);
-          setInventoryOpen(false);
-          setSkillTreeOpen(false);
-          setJobAdvanceOpen(false);
+          closeAllModals();
           if (NPCS[nearNpc].role === 'quest_master') {
             setQuestOpen(true);
           } else {
-            setQuestOpen(false);
             setActiveShopNpcId(nearNpc);
           }
           return;
@@ -916,14 +1024,10 @@ export function GameWorldScreen({
           activeShopNpcId !== null ||
           skillTreeOpen ||
           questOpen ||
-          jobAdvanceOpen
+          jobAdvanceOpen ||
+          settingsOpen
         ) {
-          setStatusModalOpen(false);
-          setInventoryOpen(false);
-          setActiveShopNpcId(null);
-          setSkillTreeOpen(false);
-          setQuestOpen(false);
-          setJobAdvanceOpen(false);
+          closeAllModals();
           return;
         }
         setSelectedMonsterId(null);
@@ -938,7 +1042,8 @@ export function GameWorldScreen({
         activeShopNpcId !== null ||
         skillTreeOpen ||
         questOpen ||
-        jobAdvanceOpen
+        jobAdvanceOpen ||
+        settingsOpen
       )
         return;
 
@@ -952,7 +1057,12 @@ export function GameWorldScreen({
       if (event.key === 'Enter') {
         event.preventDefault();
         stopKeyboardMovement();
-        chatInputRef.current?.focus();
+        if (!settingsRef.current.ui.hudVisible || !settingsRef.current.ui.chatBox) {
+          updateUiSettings({ hudVisible: true, chatBox: true });
+          window.setTimeout(() => chatInputRef.current?.focus(), 30);
+        } else {
+          chatInputRef.current?.focus();
+        }
         return;
       }
 
@@ -1007,13 +1117,17 @@ export function GameWorldScreen({
     skillTreeOpen,
     questOpen,
     jobAdvanceOpen,
+    settingsOpen,
+    closeAllModals,
     toggleMute,
+    updateUiSettings,
   ]);
 
   const approxServerNow = nowTick + serverClockOffsetRef.current;
   const selectedMonster = selectedMonsterId
     ? monstersMeta.find((m) => m.id === selectedMonsterId) ?? null
     : null;
+  const hiddenPanels = HIDDEN_PANEL_CHIPS.filter((chip) => !settings.ui[chip.key]);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#070611] select-none">
@@ -1031,7 +1145,7 @@ export function GameWorldScreen({
 
       {/* Floating 3D-Projected Overlays */}
       <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-        {playersMeta.map((player) => {
+        {settings.graphics.showNameplates && playersMeta.map((player) => {
           const bubble = activeBubbles[player.id];
           const isSelf = player.id === selfState.characterId;
           const isTeammate =
@@ -1083,7 +1197,7 @@ export function GameWorldScreen({
           );
         })}
 
-        {monstersMeta.map((monster) => {
+        {settings.graphics.showNameplates && monstersMeta.map((monster) => {
           const def = MONSTERS[monster.monsterId];
           const mHpPct = Math.min(100, Math.round((monster.hp / Math.max(1, monster.maxHp)) * 100));
           const isWorldBoss = def.tier === 'boss';
@@ -1192,7 +1306,7 @@ export function GameWorldScreen({
           );
         })}
 
-        {npcsMeta.map((npc) => {
+        {settings.graphics.showNameplates && npcsMeta.map((npc) => {
           const def = NPCS[npc.id];
           const icon =
             def.role === 'potion_shop'
@@ -1233,7 +1347,7 @@ export function GameWorldScreen({
           );
         })}
 
-        {portalsMeta.map((portal) => (
+        {settings.graphics.showNameplates && portalsMeta.map((portal) => (
           <div
             key={portal.id}
             ref={(el) => {
@@ -1253,7 +1367,7 @@ export function GameWorldScreen({
           </div>
         ))}
 
-        {floatingDamages.map((dmg) => (
+        {settings.graphics.showDamageNumbers && floatingDamages.map((dmg) => (
           <div
             key={dmg.id}
             style={{ left: dmg.screenX, top: dmg.screenY }}
@@ -1277,10 +1391,11 @@ export function GameWorldScreen({
       {/* Modular React UI Overlays */}
       <HudOverlay
         selfState={selfState}
+        ui={settings.ui}
         onlineInMap={onlineInMap}
         monsterCount={monstersMeta.length}
         dayNight={dayNight}
-        muted={muted}
+        muted={settings.audio.muted}
         fieldState={fieldState}
         approxServerNow={approxServerNow}
         shiftAnnouncement={shiftAnnouncement}
@@ -1290,48 +1405,36 @@ export function GameWorldScreen({
         notice={notice}
         onToggleDayNight={() => setDayNight((prev) => (prev === 'day' ? 'night' : 'day'))}
         onToggleMute={toggleMute}
+        onOpenSettings={() => {
+          stopKeyboardMovement();
+          closeAllModals();
+          setSettingsOpen(true);
+        }}
+        onHidePanel={(panel) => updateUiSettings({ [panel]: false })}
+        onHideAllHud={() => updateUiSettings({ hudVisible: false })}
         onOpenStatus={() => {
           stopKeyboardMovement();
-          setInventoryOpen(false);
-          setSkillTreeOpen(false);
-          setQuestOpen(false);
-          setJobAdvanceOpen(false);
+          closeAllModals();
           setStatusModalOpen(true);
         }}
         onOpenSkillTree={() => {
           stopKeyboardMovement();
-          setStatusModalOpen(false);
-          setInventoryOpen(false);
-          setActiveShopNpcId(null);
-          setQuestOpen(false);
-          setJobAdvanceOpen(false);
+          closeAllModals();
           setSkillTreeOpen(true);
         }}
         onOpenQuests={() => {
           stopKeyboardMovement();
-          setStatusModalOpen(false);
-          setInventoryOpen(false);
-          setActiveShopNpcId(null);
-          setSkillTreeOpen(false);
-          setJobAdvanceOpen(false);
+          closeAllModals();
           setQuestOpen(true);
         }}
         onOpenJobAdvance={() => {
           stopKeyboardMovement();
-          setStatusModalOpen(false);
-          setInventoryOpen(false);
-          setActiveShopNpcId(null);
-          setSkillTreeOpen(false);
-          setQuestOpen(false);
+          closeAllModals();
           setJobAdvanceOpen(true);
         }}
         onOpenInventory={() => {
           stopKeyboardMovement();
-          setStatusModalOpen(false);
-          setActiveShopNpcId(null);
-          setSkillTreeOpen(false);
-          setQuestOpen(false);
-          setJobAdvanceOpen(false);
+          closeAllModals();
           setInventoryOpen(true);
         }}
         onToggleGmTools={
@@ -1342,48 +1445,151 @@ export function GameWorldScreen({
         onRespawn={() => socket.emit('player:respawn')}
       />
 
-      <div className="pointer-events-none absolute top-[72px] right-4 z-20 flex flex-col items-end gap-2">
-        <QuestMiniTracker
-          selfState={selfState}
-          onOpenQuestPanel={() => {
-            stopKeyboardMovement();
-            setStatusModalOpen(false);
-            setInventoryOpen(false);
-            setActiveShopNpcId(null);
-            setSkillTreeOpen(false);
-            setQuestOpen(true);
-          }}
+      {settings.ui.hudVisible && settings.ui.questTracker && (
+        <div
+          className={`pointer-events-none absolute right-4 z-20 flex flex-col items-end gap-2 ${
+            settings.ui.topRightBar ? 'top-[76px]' : 'top-4'
+          }`}
+        >
+          <QuestMiniTracker
+            selfState={selfState}
+            onOpenQuestPanel={() => {
+              stopKeyboardMovement();
+              closeAllModals();
+              setQuestOpen(true);
+            }}
+            onHide={() => updateUiSettings({ questTracker: false })}
+          />
+        </div>
+      )}
+
+      {settings.ui.hudVisible && settings.ui.partyPanel && (
+        <PartyPanel
+          socket={socket}
+          selfCharacterId={selfState.characterId}
+          party={partyState}
+          pendingInvite={pendingPartyInvite}
+          onlinePlayers={playersMeta}
+          approxServerNow={approxServerNow}
+          pickerOpen={partyPickerOpen}
+          topOffsetClass={settings.ui.characterHud ? 'top-[248px]' : 'top-4'}
+          onTogglePicker={() => setPartyPickerOpen((prev) => !prev)}
+          onClearInvite={() => setPendingPartyInvite(null)}
+          onNotify={(message) => setNotice(message)}
+          onHide={() => updateUiSettings({ partyPanel: false })}
         />
-      </div>
+      )}
 
-      <PartyPanel
-        socket={socket}
-        selfCharacterId={selfState.characterId}
-        party={partyState}
-        pendingInvite={pendingPartyInvite}
-        onlinePlayers={playersMeta}
-        approxServerNow={approxServerNow}
-        pickerOpen={partyPickerOpen}
-        onTogglePicker={() => setPartyPickerOpen((prev) => !prev)}
-        onClearInvite={() => setPendingPartyInvite(null)}
-        onNotify={(message) => setNotice(message)}
-      />
+      {settings.ui.hudVisible && settings.ui.chatBox && (
+        <ChatBox
+          history={chatHistory}
+          inputRef={chatInputRef}
+          onFocusInput={stopKeyboardMovement}
+          onSendMessage={(text) => socket.emit('chat:send', { text })}
+          onHide={() => updateUiSettings({ chatBox: false })}
+        />
+      )}
 
-      <ChatBox
-        history={chatHistory}
-        inputRef={chatInputRef}
-        onFocusInput={stopKeyboardMovement}
-        onSendMessage={(text) => socket.emit('chat:send', { text })}
-      />
+      {settings.ui.hudVisible && settings.ui.hotbar && (
+        <Hotbar
+          selfState={selfState}
+          localCast={localCast}
+          nowTick={nowTick}
+          approxServerNow={approxServerNow}
+          onTriggerSlot={triggerHotbarSlot}
+          onSetSlot={handleSetHotbarSlot}
+          onHide={() => updateUiSettings({ hotbar: false })}
+        />
+      )}
 
-      <Hotbar
-        selfState={selfState}
-        localCast={localCast}
-        nowTick={nowTick}
-        approxServerNow={approxServerNow}
-        onTriggerSlot={triggerHotbarSlot}
-        onSetSlot={handleSetHotbarSlot}
-      />
+      {/* Optional Real-time FPS Badge */}
+      {settings.graphics.showFps && (
+        <div className="pointer-events-none fixed bottom-2 left-2 z-30 rounded-lg border border-emerald-400/50 bg-slate-950/80 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300 shadow">
+          {fps > 0 ? `${fps} FPS` : '-- FPS'}
+        </div>
+      )}
+
+      {/* Minimal Floating Restore Controls when ALL UI is hidden (Photo / Clean Mode) */}
+      {!settings.ui.hudVisible && (
+        <div className="pointer-events-auto fixed top-3 right-3 z-30 flex items-center gap-1.5 opacity-60 hover:opacity-100 transition">
+          <button
+            type="button"
+            onClick={() => updateUiSettings({ hudVisible: true })}
+            className="rounded-xl border border-cyan-400/70 bg-slate-950/85 backdrop-blur-md px-3 py-1.5 text-xs font-black text-cyan-200 shadow-lg cursor-pointer"
+          >
+            👁 แสดง UI [F9]
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              stopKeyboardMovement();
+              closeAllModals();
+              setSettingsOpen(true);
+            }}
+            className="rounded-xl border border-slate-700 bg-slate-950/85 backdrop-blur-md px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:border-cyan-400 shadow-lg cursor-pointer"
+          >
+            ⚙️
+          </button>
+        </div>
+      )}
+
+      {/* Compact Quick-Restore Dock when individual UI panels are closed */}
+      {settings.ui.hudVisible && hiddenPanels.length > 0 && (
+        <div className="pointer-events-auto fixed bottom-4 right-4 z-30 max-w-xs rounded-2xl border border-cyan-500/45 bg-slate-950/90 backdrop-blur-md p-2 shadow-2xl">
+          <div className="flex items-center justify-between gap-2 px-1 pb-1.5 mb-1.5 border-b border-slate-800 text-[10px]">
+            <span className="font-black text-cyan-300">👁 หน้าต่างที่ซ่อนอยู่ ({hiddenPanels.length})</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => updateUiSettings(DEFAULT_UI_VISIBILITY)}
+                className="rounded bg-emerald-500/20 border border-emerald-400/50 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/30 cursor-pointer"
+              >
+                เปิดหมด
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopKeyboardMovement();
+                  closeAllModals();
+                  setSettingsOpen(true);
+                }}
+                className="rounded bg-slate-800 border border-slate-700 px-1.5 py-0.5 font-bold text-slate-200 hover:border-cyan-400 cursor-pointer"
+              >
+                ⚙️
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {hiddenPanels.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => updateUiSettings({ [chip.key]: true })}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-cyan-400 hover:text-cyan-200 cursor-pointer"
+              >
+                + {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          selfState={selfState}
+          account={account}
+          settings={settings}
+          fps={fps}
+          onUpdateAudio={updateAudioSettings}
+          onUpdateGraphics={updateGraphicsSettings}
+          onApplyGraphicsPreset={applyGraphicsPreset}
+          onUpdateUi={updateUiSettings}
+          onResetAll={resetAllSettings}
+          onChangeCharacter={onChangeCharacter}
+          onLogout={onLogout}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
 
       {statusModalOpen && (
         <StatusChaosModal

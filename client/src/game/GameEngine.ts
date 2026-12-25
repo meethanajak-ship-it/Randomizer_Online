@@ -38,6 +38,7 @@ import {
 import { SpriteFactory } from './SpriteFactory';
 import { VfxManager } from './VfxManager';
 import { createTiltShiftPass, resizeTiltShiftPass } from './tiltShiftPass';
+import type { GraphicsSettings } from '../lib/settings';
 
 export type {
   ProjectedDrop,
@@ -55,6 +56,7 @@ export interface GameEngineCallbacks {
   readonly onPickupDrop: (dropId: string) => void;
   readonly onInteractNpc: (npcId: NpcId) => void;
   readonly onUsePortal?: (portalId: WarpPortalId) => void;
+  readonly onFpsUpdate?: (fps: number) => void;
   readonly onProjectEntities: (
     players: readonly ProjectedPlayer[],
     monsters: readonly ProjectedMonster[],
@@ -94,6 +96,10 @@ export class GameEngine {
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private elapsedSec = 0;
+  private fpsFrames = 0;
+  private fpsWindowStartMs = 0;
+  private bloomEnabled = true;
+  private shadowsEnabled = true;
   private disposed = false;
   private serverClockOffsetMs = 0;
   private activeTelegraphs: readonly BossTelegraphSnapshot[] = [];
@@ -152,7 +158,30 @@ export class GameEngine {
     this.resizeObserver.observe(this.container);
 
     this.lastFrameMs = performance.now();
+    this.fpsWindowStartMs = this.lastFrameMs;
     this.rafId = window.requestAnimationFrame(this.loop);
+  }
+
+  applyGraphicsSettings(settings: GraphicsSettings): void {
+    if (this.disposed) return;
+
+    const targetRatio = Math.min(window.devicePixelRatio || 1, settings.resolutionScale);
+    this.renderer.setPixelRatio(Math.max(0.5, targetRatio));
+
+    this.shadowsEnabled = settings.shadows;
+    this.renderer.shadowMap.enabled = settings.shadows;
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.DirectionalLight || obj instanceof THREE.SpotLight) {
+        obj.castShadow = settings.shadows;
+      }
+    });
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.bloomEnabled = settings.bloom;
+    this.bloomPass.enabled = settings.bloom;
+    this.tiltShiftPass.enabled = settings.tiltShift;
+
+    this.handleResize();
   }
 
   setDayNightMode(mode: DayNightMode): void {
@@ -228,6 +257,11 @@ export class GameEngine {
       this.currentMapId = snapshot.mapId;
       this.environment.dispose();
       this.environment = buildMapScene(this.scene, snapshot.mapId);
+      this.scene.traverse((obj) => {
+        if (obj instanceof THREE.DirectionalLight || obj instanceof THREE.SpotLight) {
+          obj.castShadow = this.shadowsEnabled;
+        }
+      });
       this.entities.setMap(snapshot.mapId);
       this.activeTelegraphs = [];
       this.vfx.syncTelegraphs([], Date.now());
@@ -370,9 +404,18 @@ export class GameEngine {
       this.cameraTarget.x,
       this.cameraTarget.z,
     );
-    this.bloomPass.strength = bloomStrength;
+    this.bloomPass.strength = this.bloomEnabled ? bloomStrength : 0;
 
     this.composer.render();
+
+    this.fpsFrames += 1;
+    const fpsElapsed = nowMs - this.fpsWindowStartMs;
+    if (fpsElapsed >= 500) {
+      const fps = Math.round((this.fpsFrames * 1000) / fpsElapsed);
+      this.fpsFrames = 0;
+      this.fpsWindowStartMs = nowMs;
+      this.callbacks.onFpsUpdate?.(fps);
+    }
 
     const projected = this.entities.projectAll(
       this.camera,

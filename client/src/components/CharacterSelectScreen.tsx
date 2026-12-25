@@ -14,6 +14,7 @@ export type SocketStatus = 'connecting' | 'connected' | 'disconnected' | 'error'
 
 interface CharacterSelectScreenProps {
   readonly email: string;
+  readonly userId: string;
   readonly socketStatus: SocketStatus;
   readonly socketError: string | null;
   readonly characters: readonly CharacterSummary[];
@@ -54,6 +55,7 @@ const STATUS_BADGE: Readonly<Record<SocketStatus, { label: string; dot: string; 
 
 export function CharacterSelectScreen({
   email,
+  userId,
   socketStatus,
   socketError,
   characters,
@@ -76,6 +78,15 @@ export function CharacterSelectScreen({
   const [deleting, setDeleting] = useState(false);
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedUid, setCopiedUid] = useState(false);
+
+  const handleCopyUid = (): void => {
+    void navigator.clipboard?.writeText(userId).catch(() => {
+      // Ignore clipboard failures
+    });
+    setCopiedUid(true);
+    window.setTimeout(() => setCopiedUid(false), 1800);
+  };
 
   const badge = STATUS_BADGE[socketStatus];
   const isConnected = socketStatus === 'connected';
@@ -155,6 +166,14 @@ export function CharacterSelectScreen({
             <span className="rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-300">
               {email}
             </span>
+            <button
+              type="button"
+              onClick={handleCopyUid}
+              title={`UID บัญชี: ${userId} — คลิกเพื่อคัดลอก`}
+              className="rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-2.5 py-1.5 font-mono text-[11px] font-bold text-cyan-200 hover:border-cyan-400 cursor-pointer"
+            >
+              {copiedUid ? '✓ คัดลอก UID แล้ว' : `UID: ${userId.slice(0, 8)}... 📋`}
+            </button>
             {!isConnected && (
               <button
                 type="button"

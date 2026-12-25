@@ -277,10 +277,17 @@ export function App() {
   }
 
   if (selfState && socketRef.current) {
+    const providerRaw = session.user.app_metadata?.['provider'];
+    const provider = typeof providerRaw === 'string' ? providerRaw : 'email';
     return (
       <GameWorldScreen
         socket={socketRef.current}
         selfState={selfState}
+        account={{
+          userId: session.user.id,
+          email: session.user.email ?? null,
+          provider,
+        }}
         initialSnapshot={latestSnapshotRef.current}
         onChangeCharacter={handleChangeCharacter}
         onLogout={handleLogout}
@@ -291,6 +298,7 @@ export function App() {
   return (
     <CharacterSelectScreen
       email={session.user.email ?? session.user.id}
+      userId={session.user.id}
       socketStatus={socketStatus}
       socketError={socketError}
       characters={characters}

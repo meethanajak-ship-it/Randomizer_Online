@@ -29,9 +29,11 @@ interface PartyPanelProps {
   readonly onlinePlayers: readonly OnlinePlayerSummary[];
   readonly approxServerNow: number;
   readonly pickerOpen: boolean;
+  readonly topOffsetClass?: string;
   readonly onTogglePicker: () => void;
   readonly onClearInvite: () => void;
   readonly onNotify: (message: string) => void;
+  readonly onHide?: () => void;
 }
 
 export function PartyPanel({
@@ -42,9 +44,11 @@ export function PartyPanel({
   onlinePlayers,
   approxServerNow,
   pickerOpen,
+  topOffsetClass = 'top-[248px]',
   onTogglePicker,
   onClearInvite,
   onNotify,
+  onHide,
 }: PartyPanelProps) {
   const [busy, setBusy] = useState(false);
 
@@ -158,7 +162,7 @@ export function PartyPanel({
   return (
     <>
       {/* Left-Side Party HUD below Character HUD */}
-      <aside className="pointer-events-auto absolute top-[248px] left-4 z-20 w-72 rounded-2xl border border-emerald-500/35 bg-slate-950/80 backdrop-blur-md p-3 shadow-xl">
+      <aside className={`pointer-events-auto absolute ${topOffsetClass} left-4 z-20 w-72 rounded-2xl border border-emerald-500/35 bg-slate-950/80 backdrop-blur-md p-3 shadow-xl`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-xs font-black text-emerald-300">
@@ -199,6 +203,16 @@ export function PartyPanel({
                 className="rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer disabled:opacity-50"
               >
                 สร้าง
+              </button>
+            )}
+            {onHide && (
+              <button
+                type="button"
+                title="ซ่อนหน้าต่างปาร์ตี้"
+                onClick={onHide}
+                className="rounded-lg px-1.5 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                ✕
               </button>
             )}
           </div>

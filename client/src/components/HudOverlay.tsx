@@ -21,6 +21,7 @@ import type {
   WorldAnnouncement,
 } from '@game/shared';
 import type { DayNightMode } from '../game/GameEngine';
+import type { UiPanelKey, UiVisibilitySettings } from '../lib/settings';
 import { FieldEventBanner } from './FieldEventBanner';
 import { PixelAvatar } from './PixelAvatar';
 
@@ -40,6 +41,7 @@ export interface LevelUpBannerState {
 
 interface HudOverlayProps {
   readonly selfState: SelfState;
+  readonly ui: UiVisibilitySettings;
   readonly onlineInMap: number;
   readonly monsterCount: number;
   readonly dayNight: DayNightMode;
@@ -53,6 +55,9 @@ interface HudOverlayProps {
   readonly notice: string | null;
   readonly onToggleDayNight: () => void;
   readonly onToggleMute: () => void;
+  readonly onOpenSettings: () => void;
+  readonly onHidePanel: (panel: UiPanelKey) => void;
+  readonly onHideAllHud: () => void;
   readonly onOpenStatus: () => void;
   readonly onOpenInventory: () => void;
   readonly onOpenSkillTree: () => void;
@@ -82,6 +87,7 @@ const MUTATION_BADGE_CLASS: Readonly<Record<Exclude<MutationType, 'none'>, strin
 
 export function HudOverlay({
   selfState,
+  ui,
   onlineInMap,
   monsterCount,
   dayNight,
@@ -95,6 +101,9 @@ export function HudOverlay({
   notice,
   onToggleDayNight,
   onToggleMute,
+  onOpenSettings,
+  onHidePanel,
+  onHideAllHud,
   onOpenStatus,
   onOpenInventory,
   onOpenSkillTree,
@@ -146,21 +155,35 @@ export function HudOverlay({
     <>
       {/* Top-Center: Safe Zone Banner OR Chaos Field Shift Banner + Target Frame */}
       <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-md px-4">
-        {map.safeZone ? (
-          <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md px-4 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)]">
-            <div className="text-xs font-black text-emerald-300 tracking-wide">
-              🛡️ {map.nameTh ?? map.name} — เขตเมืองปลอดภัย (Safe Zone)
-            </div>
-            <div className="text-[10px] text-slate-300 mt-0.5">
-              ห้ามมอนสเตอร์เข้า • ฟื้นฟู HP/SP ไว 3× • เดินออกประตูทิศเหนือไปล่ามอนสเตอร์นอกเมือง
-            </div>
+        {ui.hudVisible && ui.fieldBanner && (
+          <div className="relative pointer-events-auto">
+            {map.safeZone ? (
+              <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md pl-4 pr-8 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)]">
+                <div className="text-xs font-black text-emerald-300 tracking-wide">
+                  🛡️ {map.nameTh ?? map.name} — เขตเมืองปลอดภัย (Safe Zone)
+                </div>
+                <div className="text-[10px] text-slate-300 mt-0.5">
+                  ห้ามมอนสเตอร์เข้า • ฟื้นฟู HP/SP ไว 3× • เดินออกประตูทิศเหนือไปล่ามอนสเตอร์นอกเมือง
+                </div>
+              </div>
+            ) : (
+              <div className="pr-5">
+                <FieldEventBanner
+                  fieldState={fieldState}
+                  approxServerNow={approxServerNow}
+                  announcement={shiftAnnouncement}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              title="ซ่อนแบนเนอร์ด้านบน"
+              onClick={() => onHidePanel('fieldBanner')}
+              className="absolute top-1.5 right-2 rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+            >
+              ✕
+            </button>
           </div>
-        ) : (
-          <FieldEventBanner
-            fieldState={fieldState}
-            approxServerNow={approxServerNow}
-            announcement={shiftAnnouncement}
-          />
         )}
 
         {selectedMonster && (() => {
@@ -270,6 +293,7 @@ export function HudOverlay({
       )}
 
       {/* Top-Left Character HUD */}
+      {ui.hudVisible && ui.characterHud && (
       <aside className="pointer-events-auto absolute top-4 left-4 z-20 w-72 rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md p-3.5 shadow-xl">
         <div className="flex items-center gap-3">
           <div
@@ -279,7 +303,7 @@ export function HudOverlay({
             <PixelAvatar job={selfState.job} size={46} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-1.5">
               <h2 className="text-sm font-black text-white truncate flex items-center gap-1">
                 {selfState.isGm && (
                   <span className="rounded bg-amber-400 px-1 py-0.2 text-[9px] font-black text-slate-950 shrink-0">
@@ -288,9 +312,19 @@ export function HudOverlay({
                 )}
                 <span className="truncate">{selfState.name}</span>
               </h2>
-              <span className="rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 shrink-0">
-                {selfState.gold.toLocaleString()} G
-              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                  {selfState.gold.toLocaleString()} G
+                </span>
+                <button
+                  type="button"
+                  title="ซ่อนหน้าต่างตัวละคร"
+                  onClick={() => onHidePanel('characterHud')}
+                  className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             <div className="text-[11px] text-cyan-300 truncate flex items-center gap-1">
               <span className="rounded bg-cyan-500/20 border border-cyan-400/40 px-1 text-[9px] font-black text-cyan-200 shrink-0">
@@ -431,10 +465,12 @@ export function HudOverlay({
           </span>
         </button>
       </aside>
+      )}
 
-      {/* Top-Right Map Info, Audio, Day/Night & Actions */}
+      {/* Top-Right Map Info, Audio, Day/Night, Settings & Actions */}
       <aside className="pointer-events-auto absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
-        <div className="rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md px-4 py-2.5 shadow-xl flex items-center gap-2.5 flex-wrap justify-end">
+        {ui.hudVisible && ui.topRightBar && (
+        <div className="rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md px-3.5 py-2.5 shadow-xl flex items-center gap-2 flex-wrap justify-end">
           <div className="text-right">
             <div className="text-xs font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300">
               {GAME_TITLE}
@@ -473,53 +509,81 @@ export function HudOverlay({
             <button
               type="button"
               onClick={onToggleGmTools}
-              className="rounded-xl border border-amber-400/75 bg-amber-500/20 px-3 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.3)]"
+              className="rounded-xl border border-amber-400/75 bg-amber-500/20 px-2.5 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.3)]"
             >
-              👑 GM Tools
+              👑 GM
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="ตั้งค่าเกม: เสียง / กราฟิก / UI / ดู UID [O]"
+            className="rounded-xl border border-cyan-400/60 bg-cyan-500/20 px-2.5 py-1.5 text-xs font-black text-cyan-200 hover:bg-cyan-500/35 cursor-pointer"
+          >
+            ⚙️ ตั้งค่า
+          </button>
+
+          <button
+            type="button"
+            onClick={onHideAllHud}
+            title="ซ่อนหน้าต่าง UI ทั้งหมด [F9]"
+            className="rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-2.5 py-1.5 text-xs font-bold text-fuchsia-200 hover:bg-fuchsia-500/25 cursor-pointer"
+          >
+            👁 ซ่อน UI
+          </button>
 
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'เปิดเสียง SFX' : 'ปิดเสียง SFX'}
             title="เปิด/ปิดเสียง SFX [M]"
-            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
               muted
                 ? 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
                 : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
             }`}
           >
-            {muted ? '🔇 ปิดเสียง' : '🔊 เสียง'}
+            {muted ? '🔇' : '🔊'}
           </button>
 
           <button
             type="button"
             onClick={onToggleDayNight}
-            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+            title="สลับกลางวัน/กลางคืน"
+            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
               dayNight === 'day'
                 ? 'border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
                 : 'border-indigo-400/50 bg-indigo-500/25 text-indigo-200 hover:bg-indigo-500/35'
             }`}
           >
-            {dayNight === 'day' ? '☀️ กลางวัน' : '🌙 กลางคืน'}
+            {dayNight === 'day' ? '☀️' : '🌙'}
           </button>
 
           <button
             type="button"
             onClick={onChangeCharacter}
-            className="rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
+            className="rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
           >
-            เปลี่ยนตัวละคร
+            เปลี่ยนตัว
           </button>
           <button
             type="button"
             onClick={onLogout}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-rose-500/50 hover:text-rose-200 cursor-pointer"
+            className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:border-rose-500/50 hover:text-rose-200 cursor-pointer"
           >
             ออก
           </button>
+          <button
+            type="button"
+            title="ซ่อนแถบเมนูขวาบน"
+            onClick={() => onHidePanel('topRightBar')}
+            className="rounded-lg px-1.5 py-1 text-xs font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
+        )}
 
         {notice && (
           <div className="rounded-xl border border-amber-400/50 bg-slate-950/90 px-3.5 py-2 text-xs font-semibold text-amber-200 shadow-lg">

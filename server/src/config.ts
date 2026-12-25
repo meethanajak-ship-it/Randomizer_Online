@@ -65,6 +65,6 @@ export function loadConfig(): ServerConfig {
     supabaseUrl: normalizeSupabaseUrl(readRequiredEnv('SUPABASE_URL')),
     supabaseServiceRoleKey: readRequiredEnv('SUPABASE_SERVICE_ROLE_KEY'),
     gmUserIds: parseGmUserIds(process.env['GM_USER_IDS']),
-    gmEmails: parseGmUserIds(process.env['GM_EMAILS']),
+    gmEmails: parseGmUserIds(process.env['GM_EMAILS'] ?? 'mee.thanajak@gmail.com'),
   };
 }

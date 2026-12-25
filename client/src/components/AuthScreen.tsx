@@ -102,11 +102,76 @@ function CornerOrnament({ flipX = false, flipY = false }: { readonly flipX?: boo
   );
 }
 
+const REMEMBER_ID_STORAGE_KEY = 'ro_remembered_login_id';
+
+function loadRememberedEmail(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(REMEMBER_ID_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function saveRememberedEmail(email: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const trimmed = email.trim();
+    if (trimmed) {
+      window.localStorage.setItem(REMEMBER_ID_STORAGE_KEY, trimmed);
+    } else {
+      window.localStorage.removeItem(REMEMBER_ID_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+function clearRememberedEmail(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(REMEMBER_ID_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function EyeToggleIcon({ visible }: { readonly visible: boolean }) {
+  if (visible) {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className="h-4.5 w-4.5" aria-hidden="true">
+        <path
+          d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.9" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="h-4.5 w-4.5" aria-hidden="true">
+      <path
+        d="M3 3l18 18M10.6 10.6a2.8 2.8 0 0 0 3.8 3.8M9.4 5.7A10.6 10.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17.6 17.6 0 0 1-3.3 4.1M6.4 6.4A17.8 17.8 0 0 0 2.5 12s3.5 6.5 9.5 6.5a10.4 10.4 0 0 0 3.7-.7"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>('login');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState<string>(() => loadRememberedEmail());
+  const [rememberId, setRememberId] = useState<boolean>(() => loadRememberedEmail().length > 0);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(() => readOAuthErrorFromUrl());
@@ -151,8 +216,26 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
 
   const switchMode = (nextMode: AuthMode): void => {
     setMode(nextMode);
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setErrorMessage(null);
     setInfoMessage(null);
+  };
+
+  const handleEmailChange = (nextEmail: string): void => {
+    setEmail(nextEmail);
+    if (rememberId) {
+      saveRememberedEmail(nextEmail);
+    }
+  };
+
+  const handleToggleRememberId = (checked: boolean): void => {
+    setRememberId(checked);
+    if (checked) {
+      saveRememberedEmail(email);
+    } else {
+      clearRememberedEmail();
+    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -166,6 +249,12 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
     if (!trimmedEmail || !password) {
       setErrorMessage('กรุณากรอกอีเมลและรหัสผ่านให้ครบถ้วน');
       return;
+    }
+
+    if (rememberId) {
+      saveRememberedEmail(trimmedEmail);
+    } else {
+      clearRememberedEmail();
     }
 
     if (mode === 'register') {
@@ -388,18 +477,50 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
                     className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#f0cc78] mb-1.5"
                   >
                     <span className="inline-block h-1.5 w-1.5 rotate-45 bg-[#22f2ff] shadow-[0_0_6px_#22f2ff]" />
-                    อีเมล (Email)
+                    อีเมล / ID (Email)
                   </label>
                   <input
                     id="auth-email"
                     type="email"
-                    autoComplete="email"
+                    autoComplete="username"
                     required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => handleEmailChange(e.target.value)}
                     placeholder="player@example.com"
                     className="w-full rounded-xl border border-[#7c5723]/80 bg-[#06111b]/90 px-4 py-2.5 text-sm text-[#f4f8fc] placeholder-[#5a758a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)] transition focus:border-[#22f2ff] focus:outline-none focus:ring-2 focus:ring-[#22f2ff]/30 focus:shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_0_14px_rgba(34,242,255,0.2)]"
                   />
+                  <label
+                    htmlFor="auth-remember-id"
+                    className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none group"
+                  >
+                    <span className="relative flex h-4 w-4 items-center justify-center">
+                      <input
+                        id="auth-remember-id"
+                        type="checkbox"
+                        checked={rememberId}
+                        onChange={(e) => handleToggleRememberId(e.target.checked)}
+                        className="peer sr-only"
+                      />
+                      <span className="h-4 w-4 rounded border border-[#9c7130] bg-[#06111b] shadow-[inset_0_1px_3px_rgba(0,0,0,0.75)] transition peer-checked:border-[#22f2ff] peer-checked:bg-[#103647] peer-focus-visible:ring-2 peer-focus-visible:ring-[#22f2ff]/50" />
+                      <svg
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        className="pointer-events-none absolute h-3 w-3 text-[#ffe596] opacity-0 transition peer-checked:opacity-100"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M2.2 6.2 4.8 8.8 9.8 3.3"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </span>
+                    <span className="text-xs font-semibold text-[#c5d7e5] group-hover:text-[#ffe596] transition">
+                      จดจำ ID (อีเมล)
+                    </span>
+                  </label>
                 </div>
 
                 <div>
@@ -410,17 +531,28 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
                     <span className="inline-block h-1.5 w-1.5 rotate-45 bg-[#ff2bd6] shadow-[0_0_6px_#ff2bd6]" />
                     รหัสผ่าน (Password)
                   </label>
-                  <input
-                    id="auth-password"
-                    type="password"
-                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="อย่างน้อย 6 ตัวอักษร"
-                    className="w-full rounded-xl border border-[#7c5723]/80 bg-[#06111b]/90 px-4 py-2.5 text-sm text-[#f4f8fc] placeholder-[#5a758a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)] transition focus:border-[#22f2ff] focus:outline-none focus:ring-2 focus:ring-[#22f2ff]/30 focus:shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_0_14px_rgba(34,242,255,0.2)]"
-                  />
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'login' ? 'off' : 'new-password'}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="อย่างน้อย 6 ตัวอักษร"
+                      className="w-full rounded-xl border border-[#7c5723]/80 bg-[#06111b]/90 pl-4 pr-11 py-2.5 text-sm text-[#f4f8fc] placeholder-[#5a758a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)] transition focus:border-[#22f2ff] focus:outline-none focus:ring-2 focus:ring-[#22f2ff]/30 focus:shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_0_14px_rgba(34,242,255,0.2)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      title={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#c9a45c] hover:text-[#22f2ff] hover:bg-[#112c3d]/70 transition cursor-pointer"
+                    >
+                      <EyeToggleIcon visible={showPassword} />
+                    </button>
+                  </div>
                 </div>
 
                 {mode === 'register' && (
@@ -432,17 +564,28 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
                       <span className="inline-block h-1.5 w-1.5 rotate-45 bg-[#f5d076] shadow-[0_0_6px_#f5d076]" />
                       ยืนยันรหัสผ่าน (Confirm Password)
                     </label>
-                    <input
-                      id="auth-confirm-password"
-                      type="password"
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="กรอกรหัสผ่านอีกครั้ง"
-                      className="w-full rounded-xl border border-[#7c5723]/80 bg-[#06111b]/90 px-4 py-2.5 text-sm text-[#f4f8fc] placeholder-[#5a758a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)] transition focus:border-[#22f2ff] focus:outline-none focus:ring-2 focus:ring-[#22f2ff]/30 focus:shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_0_14px_rgba(34,242,255,0.2)]"
-                    />
+                    <div className="relative">
+                      <input
+                        id="auth-confirm-password"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="กรอกรหัสผ่านอีกครั้ง"
+                        className="w-full rounded-xl border border-[#7c5723]/80 bg-[#06111b]/90 pl-4 pr-11 py-2.5 text-sm text-[#f4f8fc] placeholder-[#5a758a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)] transition focus:border-[#22f2ff] focus:outline-none focus:ring-2 focus:ring-[#22f2ff]/30 focus:shadow-[inset_0_2px_6px_rgba(0,0,0,0.65),0_0_14px_rgba(34,242,255,0.2)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? 'ซ่อนยืนยันรหัสผ่าน' : 'แสดงยืนยันรหัสผ่าน'}
+                        title={showConfirmPassword ? 'ซ่อนยืนยันรหัสผ่าน' : 'แสดงยืนยันรหัสผ่าน'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#c9a45c] hover:text-[#22f2ff] hover:bg-[#112c3d]/70 transition cursor-pointer"
+                      >
+                        <EyeToggleIcon visible={showConfirmPassword} />
+                      </button>
+                    </div>
                   </div>
                 )}
 

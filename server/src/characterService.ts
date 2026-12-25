@@ -27,7 +27,6 @@ import {
   isQuestId,
   isSkillId,
   isSkillTreeNodeId,
-  isStarterJobId,
   jobExpToNext,
 } from '@game/shared';
 import type {
@@ -258,8 +257,11 @@ export async function createCharacter(
       error: 'ชื่อตัวละครต้องยาว 3–16 ตัวอักษร (อังกฤษ ไทย ตัวเลข หรือ _ เท่านั้น)',
     };
   }
-  if (!isStarterJobId(job)) {
-    return { ok: false, error: 'อาชีพเริ่มต้นที่เลือกไม่ถูกต้อง' };
+  if (job !== 'drifter') {
+    return {
+      ok: false,
+      error: 'ตัวละครใหม่ทุกคนต้องเริ่มต้นที่อาชีพ นักเลงฝึกหัด (Rookie Brawler)',
+    };
   }
 
   const validPayload: CreateCharacterPayload = { slot, name, job };

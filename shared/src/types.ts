@@ -119,6 +119,7 @@ export const QUEST_IDS = [
   'starter_slime_hunt',
   'starter_wolf_hunt',
   'starter_boss_trial',
+  'job_change_trial',
 ] as const;
 export type QuestId = (typeof QUEST_IDS)[number];
 
@@ -355,6 +356,8 @@ export interface JobAdvanceRequirement {
   readonly minBaseLevel: number;
   readonly minJobLevel: number;
   readonly goldCost: number;
+  /** Optional quest that must be completed (claimed) before advancing into this job. */
+  readonly requiredQuestId?: QuestId;
 }
 
 export interface JobDef {
@@ -481,6 +484,9 @@ export interface QuestDef {
   readonly targetMonsterId: MonsterId;
   readonly targetCount: number;
   readonly prerequisiteQuestId: QuestId | null;
+  readonly minBaseLevel?: number;
+  readonly minJobLevel?: number;
+  readonly requiredJob?: JobId;
   readonly rewardGold: number;
   readonly rewardBaseExp: number;
   readonly rewardJobExp: number;

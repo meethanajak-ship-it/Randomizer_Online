@@ -10,11 +10,13 @@ import {
   ITEMS,
   JOBS,
   MAX_STAT,
+  QUESTS,
   SKILL_TREE_NODES,
   STAT_KEYS,
   canJobEquip,
   clamp,
   getSkillNodeLevel,
+  isSkillTreeNodeId,
   rollAffix,
   statRaiseTotalCost,
 } from '@game/shared';
@@ -265,7 +267,18 @@ export class ChaosDiceService {
         error: `Gold ไม่พอสำหรับค่าธรรมเนียมเปลี่ยนอาชีพ (ต้องการ ${req.goldCost.toLocaleString()} G)`,
       };
     }
+    if (req.requiredQuestId) {
+      const questEntry = player.questProgress[req.requiredQuestId];
+      if (questEntry?.status !== 'claimed') {
+        const questDef = QUESTS[req.requiredQuestId];
+        return {
+          ok: false,
+          error: `กรุณาทำเควส "${questDef.nameTh}" ให้สำเร็จและกดรับรางวัลก่อนเปลี่ยนอาชีพ`,
+        };
+      }
+    }
 
+    const prevJob = player.job;
     player.gold -= req.goldCost;
     player.job = targetJobId;
 
@@ -281,28 +294,65 @@ export class ChaosDiceService {
     player.statusPoints += 10;
     player.skillPoints += 5;
 
-    // Auto-place the newly unlocked signature skill into the first empty hotbar slot
-    const alreadyOnBar = player.hotbar.some(
-      (slot) => slot?.kind === 'skill' && slot.skillId === targetDef.signatureSkill,
-    );
-    if (!alreadyOnBar) {
-      const nextSlots: HotbarSlot[] = [...player.hotbar];
-      while (nextSlots.length < HOTBAR_SLOT_COUNT) nextSlots.push(null);
-      const emptyIdx = nextSlots.findIndex((slot) => slot === null);
-      if (emptyIdx >= 0) {
-        nextSlots[emptyIdx] = { kind: 'skill', skillId: targetDef.signatureSkill };
-        const updatedHotbar: Hotbar = [
-          nextSlots[0] ?? null,
-          nextSlots[1] ?? null,
-          nextSlots[2] ?? null,
-          nextSlots[3] ?? null,
-          nextSlots[4] ?? null,
-          nextSlots[5] ?? null,
-          nextSlots[6] ?? null,
-          nextSlots[7] ?? null,
-          nextSlots[8] ?? null,
-        ];
-        player.hotbar = updatedHotbar;
+    if (prevJob === 'drifter') {
+      // Branching out from Rookie Brawler: refund spent Skill Tree points if switching family,
+      // unequip incompatible gear, load the new class's default hotbar, and grant starter class weapon.
+      if (targetDef.family !== 'drifter') {
+        let refundedPoints = 0;
+        for (const [nodeKey, level] of Object.entries(player.skillLevels)) {
+          if (typeof level === 'number' && isSkillTreeNodeId(nodeKey)) {
+            refundedPoints += Math.max(0, level - SKILL_TREE_NODES[nodeKey].baseLevel);
+          }
+        }
+        player.skillLevels = {};
+        player.skillPoints += refundedPoints;
+      }
+
+      for (const item of player.inventory) {
+        if (!item.equipped) continue;
+        const eff = ITEMS[item.itemId].effect;
+        if (eff.type === 'equip' && !canJobEquip(targetJobId, eff.jobs)) {
+          item.equipped = false;
+        }
+      }
+
+      const giftGear = QUESTS.starter_slime_hunt.jobRewardGear[targetDef.family];
+      const existingGift = player.inventory.find((entry) => entry.itemId === giftGear.itemId);
+      if (!existingGift) {
+        player.inventory.push({
+          itemId: giftGear.itemId,
+          quantity: 1,
+          equipped: false,
+          upgradeLevel: giftGear.upgradeLevel ?? 2,
+        });
+      }
+
+      player.hotbar = targetDef.defaultHotbar;
+      player.skillCooldowns = {};
+    } else {
+      // Class 2 / Class 3 progression: auto-place the newly unlocked signature skill in first empty slot
+      const alreadyOnBar = player.hotbar.some(
+        (slot) => slot?.kind === 'skill' && slot.skillId === targetDef.signatureSkill,
+      );
+      if (!alreadyOnBar) {
+        const nextSlots: HotbarSlot[] = [...player.hotbar];
+        while (nextSlots.length < HOTBAR_SLOT_COUNT) nextSlots.push(null);
+        const emptyIdx = nextSlots.findIndex((slot) => slot === null);
+        if (emptyIdx >= 0) {
+          nextSlots[emptyIdx] = { kind: 'skill', skillId: targetDef.signatureSkill };
+          const updatedHotbar: Hotbar = [
+            nextSlots[0] ?? null,
+            nextSlots[1] ?? null,
+            nextSlots[2] ?? null,
+            nextSlots[3] ?? null,
+            nextSlots[4] ?? null,
+            nextSlots[5] ?? null,
+            nextSlots[6] ?? null,
+            nextSlots[7] ?? null,
+            nextSlots[8] ?? null,
+          ];
+          player.hotbar = updatedHotbar;
+        }
       }
     }
 

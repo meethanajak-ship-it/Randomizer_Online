@@ -5,10 +5,9 @@ import {
   JOBS,
   MAX_CHARACTER_SLOTS,
   SKILLS,
-  STARTER_JOB_IDS,
   STAT_KEYS,
 } from '@game/shared';
-import type { CharacterSummary, CreateCharacterPayload, StarterJobId } from '@game/shared';
+import type { CharacterSummary, CreateCharacterPayload } from '@game/shared';
 import { PixelAvatar } from './PixelAvatar';
 
 export type SocketStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -69,7 +68,6 @@ export function CharacterSelectScreen({
 }: CharacterSelectScreenProps) {
   const [creatingSlot, setCreatingSlot] = useState<number | null>(null);
   const [newName, setNewName] = useState('');
-  const [newJob, setNewJob] = useState<StarterJobId>('drifter');
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -87,7 +85,6 @@ export function CharacterSelectScreen({
   const openCreateModal = (slot: number): void => {
     setCreatingSlot(slot);
     setNewName('');
-    setNewJob('drifter');
     setCreateError(null);
   };
 
@@ -104,7 +101,7 @@ export function CharacterSelectScreen({
     const err = await onCreateCharacter({
       slot: creatingSlot,
       name: trimmedName,
-      job: newJob,
+      job: 'drifter',
     });
     setCreating(false);
 
@@ -135,8 +132,9 @@ export function CharacterSelectScreen({
     if (err) setActionError(err);
   };
 
-  const selectedJobDef = JOBS[newJob];
+  const selectedJobDef = JOBS.drifter;
   const selectedSkill = SKILLS[selectedJobDef.signatureSkill];
+  const branchJobs = selectedJobDef.advancesTo;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -183,7 +181,7 @@ export function CharacterSelectScreen({
           <div>
             <h2 className="text-2xl font-extrabold text-white">เลือกตัวละคร</h2>
             <p className="text-sm text-slate-400">
-              สร้างได้สูงสุด {MAX_CHARACTER_SLOTS} ตัวละครต่อบัญชี เลือกจาก 6 สายอาชีพเริ่มต้น (เปลี่ยนคลาสได้ 3 ขั้น รวม 18 อาชีพ)
+              สร้างได้สูงสุด {MAX_CHARACTER_SLOTS} ตัวละคร • ทุกคนเริ่มเป็นนักเลงฝึกหัด แล้วทำเควสเลือกเปลี่ยนอาชีพได้ 6 สายตอน LV.10 / Job 10
             </p>
           </div>
           {isConnected && (
@@ -335,7 +333,7 @@ export function CharacterSelectScreen({
                   สร้างตัวละครใหม่ (Slot {creatingSlot})
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  ตั้งชื่อและเลือก 1 ใน 6 สายอาชีพเริ่มต้น (เปลี่ยนคลาสได้ถึง Tier 3 สไตล์ RO × MapleStory)
+                  เริ่มต้นทุกคนเป็นคลาส นักเลงฝึกหัด — เก็บ Base LV.10 & Job LV.10 เพื่อทำเควสเลือกเปลี่ยนอาชีพ!
                 </p>
               </div>
               <button
@@ -369,73 +367,32 @@ export function CharacterSelectScreen({
                 )}
               </div>
 
-              {/* 6 Starter Job Cards */}
-              <div>
-                <div className="text-xs font-bold text-slate-300 mb-2">
-                  เลือกสายอาชีพเริ่มต้น ({STARTER_JOB_IDS.length} สาย)
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {STARTER_JOB_IDS.map((jobId) => {
-                    const job = JOBS[jobId];
-                    const active = newJob === jobId;
-                    const tier2Id = job.advancesTo[0];
-                    const tier3Id = tier2Id ? JOBS[tier2Id].advancesTo[0] : undefined;
-                    return (
-                      <button
-                        key={jobId}
-                        type="button"
-                        onClick={() => setNewJob(jobId)}
-                        className={`rounded-xl border p-2.5 text-center transition cursor-pointer flex flex-col items-center ${
-                          active
-                            ? 'border-cyan-400 bg-cyan-500/15 shadow-[0_0_20px_rgba(34,211,238,0.2)]'
-                            : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
-                        }`}
-                      >
-                        <PixelAvatar job={jobId} size={52} />
-                        <div className="mt-1.5 text-xs font-extrabold text-white">{job.name}</div>
-                        <div className="text-[10px] text-slate-400">{job.nameTh}</div>
-                        {tier2Id && tier3Id && (
-                          <div className="mt-1 text-[9px] text-amber-300/90 truncate max-w-full">
-                            → {JOBS[tier2Id].name} → {JOBS[tier3Id].name}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Selected Job Details */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Starter Rookie Brawler Details */}
+              <div className="rounded-xl border border-cyan-500/40 bg-slate-900/80 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <div className="flex items-center gap-3">
-                    <PixelAvatar job={newJob} size={52} />
+                    <div
+                      className="rounded-xl p-1.5 border border-white/10"
+                      style={{ backgroundColor: `${selectedJobDef.palette.primary}30` }}
+                    >
+                      <PixelAvatar job="drifter" size={56} />
+                    </div>
                     <div>
-                      <div className="font-black text-white">{selectedJobDef.name}</div>
-                      <div className="text-xs text-cyan-300">{selectedJobDef.nameTh}</div>
+                      <span className="rounded bg-amber-400/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
+                        คลาสเริ่มต้นทุกคน
+                      </span>
+                      <div className="mt-1 font-black text-white">{selectedJobDef.nameTh}</div>
+                      <div className="text-xs text-cyan-300">{selectedJobDef.name}</div>
                     </div>
                   </div>
                   <p className="mt-2.5 text-xs text-slate-400">{selectedJobDef.theme}</p>
-                  <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 text-slate-200">
-                      {selectedJobDef.attackKind === 'magic' ? 'โจมตีเวท' : 'โจมตีกายภาพ'}
-                    </span>
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 text-slate-200">
-                      {selectedJobDef.ranged ? 'ระยะไกล' : 'ระยะประชิด'}
-                    </span>
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 text-amber-300">
-                      Base ASPD {selectedJobDef.baseAspd}
-                    </span>
-                  </div>
                   <div className="mt-3 rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/10 p-2.5 text-xs">
                     <div className="font-bold text-fuchsia-300">
-                      สกิลประจำอาชีพ: {selectedSkill.name} ({selectedSkill.nameTh})
+                      สกิลเริ่มต้น: {selectedSkill.name} ({selectedSkill.nameTh}) + 3 สกิลโจมตี
                     </div>
                     <div className="text-[11px] text-slate-300 mt-0.5">
-                      SP {selectedSkill.spCost} • CD {selectedSkill.cooldownMs / 1000}s
-                      {selectedSkill.castTimeMs > 0
-                        ? ` • Cast ${selectedSkill.castTimeMs / 1000}s`
-                        : ' • Instant'}
+                      SP {selectedSkill.spCost} • CD {selectedSkill.cooldownMs / 1000}s • Base ASPD{' '}
+                      {selectedJobDef.baseAspd}
                     </div>
                   </div>
                 </div>
@@ -464,6 +421,40 @@ export function CharacterSelectScreen({
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* Preview of 6 Branching Classes unlocked at LV.10 / Job 10 */}
+              <div>
+                <div className="text-xs font-bold text-amber-300 mb-2">
+                  ⚔️ เส้นทางเปลี่ยนอาชีพเมื่อถึง Base LV.10 & Job LV.10 (เลือกได้ 6 สาย)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {branchJobs.map((jobId) => {
+                    const job = JOBS[jobId];
+                    const nextId = job.advancesTo[0];
+                    const finalId = nextId ? JOBS[nextId].advancesTo[0] : undefined;
+                    return (
+                      <div
+                        key={jobId}
+                        className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 flex items-center gap-2.5"
+                      >
+                        <PixelAvatar job={jobId} size={38} />
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-extrabold text-white truncate">
+                            {job.name}
+                          </div>
+                          <div className="text-[10px] text-cyan-300 truncate">{job.nameTh}</div>
+                          {nextId && (
+                            <div className="text-[9px] text-amber-300/80 truncate">
+                              → {JOBS[nextId].name}
+                              {finalId ? ` → ${JOBS[finalId].name}` : ''}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -102,7 +102,14 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
             const preDone =
               def.prerequisiteQuestId === null ||
               selfState.questProgress?.[def.prerequisiteQuestId]?.status === 'claimed';
-            const locked = status === 'available' && !preDone;
+            const levelMet =
+              (def.minBaseLevel === undefined || selfState.baseLevel >= def.minBaseLevel) &&
+              (def.minJobLevel === undefined || selfState.jobLevel >= def.minJobLevel);
+            const jobMet = def.requiredJob === undefined || selfState.job === def.requiredJob;
+            if (def.requiredJob !== undefined && !jobMet && status === 'available') {
+              return null;
+            }
+            const locked = status === 'available' && (!preDone || !levelMet || !jobMet);
 
             const classGear = def.jobRewardGear[JOBS[selfState.job].family];
             const classGearDef = ITEMS[classGear.itemId];
@@ -127,8 +134,14 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
-                        บทที่ {def.order}
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                          questId === 'job_change_trial'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-slate-800 text-amber-300'
+                        }`}
+                      >
+                        {questId === 'job_change_trial' ? '⚔️ เควสเปลี่ยนอาชีพ' : `บทที่ ${def.order}`}
                       </span>
                       <h3 className="text-sm font-black text-white">
                         {def.nameTh}{' '}
@@ -220,7 +233,13 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
                             : 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white hover:brightness-110 cursor-pointer'
                         }`}
                       >
-                        {locked ? '🔒 ล็อกอยู่' : busyQuest === questId ? 'กำลังรับ...' : 'รับเควส'}
+                        {locked
+                          ? !levelMet && def.minBaseLevel && def.minJobLevel
+                            ? `🔒 LV.${def.minBaseLevel}/Job ${def.minJobLevel}`
+                            : '🔒 ล็อกอยู่'
+                          : busyQuest === questId
+                            ? 'กำลังรับ...'
+                            : 'รับเควส'}
                       </button>
                     )}
                   </div>
@@ -245,13 +264,17 @@ export function QuestMiniTracker({ selfState, onOpenQuestPanel }: QuestMiniTrack
 
   // Find active quest first
   const activeId = QUEST_IDS.find((id) => progressMap[id]?.status === 'active') ?? null;
-  // Or find next available quest not yet claimed
+  // Or find next available quest not yet claimed (respecting LV/Job/Class requirements)
   const nextAvailableId =
     activeId === null
       ? QUEST_IDS.find((id) => {
           const entry = progressMap[id];
           if (entry) return false;
-          const pre = QUESTS[id].prerequisiteQuestId;
+          const q = QUESTS[id];
+          if (q.requiredJob !== undefined && selfState.job !== q.requiredJob) return false;
+          if (q.minBaseLevel !== undefined && selfState.baseLevel < q.minBaseLevel) return false;
+          if (q.minJobLevel !== undefined && selfState.jobLevel < q.minJobLevel) return false;
+          const pre = q.prerequisiteQuestId;
           return pre === null || progressMap[pre]?.status === 'claimed';
         }) ?? null
       : null;

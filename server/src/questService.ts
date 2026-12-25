@@ -59,6 +59,24 @@ export class QuestService {
     if (current?.status === 'claimed') {
       return { ok: false, error: `คุณทำเควส "${def.nameTh}" สำเร็จและรับรางวัลไปแล้ว` };
     }
+    if (def.requiredJob && player.job !== def.requiredJob) {
+      return {
+        ok: false,
+        error: `เควสนี้รับได้เฉพาะอาชีพ ${JOBS[def.requiredJob].nameTh} เท่านั้น`,
+      };
+    }
+    if (def.minBaseLevel !== undefined && player.baseLevel < def.minBaseLevel) {
+      return {
+        ok: false,
+        error: `ต้องมี Base LV.${def.minBaseLevel} ขึ้นไปจึงจะรับเควสนี้ได้ (ปัจจุบัน LV.${player.baseLevel})`,
+      };
+    }
+    if (def.minJobLevel !== undefined && player.jobLevel < def.minJobLevel) {
+      return {
+        ok: false,
+        error: `ต้องมี Job LV.${def.minJobLevel} ขึ้นไปจึงจะรับเควสนี้ได้ (ปัจจุบัน Job LV.${player.jobLevel})`,
+      };
+    }
     if (def.prerequisiteQuestId !== null) {
       const pre = player.questProgress[def.prerequisiteQuestId];
       if (pre?.status !== 'claimed') {
@@ -97,11 +115,11 @@ export class QuestService {
         entry.progress = Math.min(def.targetCount, entry.progress + 1);
         const monName = MONSTERS[monsterId].name;
         if (entry.progress >= def.targetCount) {
-          ctx.callbacks.onNotice?.(
-            player.socketId,
-            'invalid_intent',
-            `🎉 เควส "${def.nameTh}" สำเร็จครบ ${def.targetCount}/${def.targetCount} แล้ว! กดรับอุปกรณ์ประจำอาชีพในหน้า เควส [Q]`,
-          );
+          const msg =
+            questId === 'job_change_trial'
+              ? `🎉 เควสเปลี่ยนอาชีพครบ ${def.targetCount}/${def.targetCount} แล้ว! กดส่งเควสและเลือกอาชีพใหม่ได้ 6 สายในหน้า เปลี่ยนอาชีพ [J]`
+              : `🎉 เควส "${def.nameTh}" สำเร็จครบ ${def.targetCount}/${def.targetCount} แล้ว! กดรับอุปกรณ์ประจำอาชีพในหน้า เควส [Q]`;
+          ctx.callbacks.onNotice?.(player.socketId, 'invalid_intent', msg);
         } else {
           ctx.callbacks.onNotice?.(
             player.socketId,

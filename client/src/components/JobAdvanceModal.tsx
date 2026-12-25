@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { JOBS, SKILLS, STAT_KEYS } from '@game/shared';
+import { ITEMS, JOBS, MONSTERS, QUESTS, SKILLS, STAT_KEYS } from '@game/shared';
 import type { JobId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
@@ -11,16 +11,12 @@ interface JobAdvanceModalProps {
   readonly onClose: () => void;
 }
 
-const TIER_LABEL: Readonly<Record<1 | 2 | 3, string>> = {
-  1: 'Class 1 (เริ่มต้น)',
-  2: 'Class 2 (คลาสสูง)',
-  3: 'Class 3 (ตำนาน)',
-};
-
-function buildEvolutionChain(jobId: JobId): JobId[] {
+function buildLinearChain(jobId: JobId): JobId[] {
   const family = JOBS[jobId].family;
-  const chain: JobId[] = [family];
-  let cursor: JobId = family;
+  const startId: JobId = family === 'drifter' ? 'super_novice' : family;
+  const chain: JobId[] = ['drifter'];
+  if (!chain.includes(startId)) chain.push(startId);
+  let cursor: JobId = startId;
   while (JOBS[cursor].advancesTo.length > 0) {
     const next: JobId | undefined = JOBS[cursor].advancesTo[0];
     if (!next) break;
@@ -31,35 +27,51 @@ function buildEvolutionChain(jobId: JobId): JobId[] {
 }
 
 export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalProps) {
+  const currentJobDef = JOBS[selfState.job];
+  const isNoviceBranch = selfState.job === 'drifter';
+  const branchOptions = currentJobDef.advancesTo;
+
+  const [selectedTarget, setSelectedTarget] = useState<JobId | null>(
+    () => branchOptions[0] ?? null,
+  );
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const currentJobDef = JOBS[selfState.job];
-  const chain = buildEvolutionChain(selfState.job);
-  const nextJobId = currentJobDef.advancesTo[0] ?? null;
-  const nextJobDef = nextJobId ? JOBS[nextJobId] : null;
+  const effectiveTarget: JobId | null =
+    selectedTarget && branchOptions.includes(selectedTarget)
+      ? selectedTarget
+      : (branchOptions[0] ?? null);
+  const nextJobDef = effectiveTarget ? JOBS[effectiveTarget] : null;
   const req = nextJobDef?.advanceReq;
+
+  const reqQuestId = req?.requiredQuestId ?? null;
+  const reqQuestDef = reqQuestId ? QUESTS[reqQuestId] : null;
+  const reqQuestEntry = reqQuestId ? selfState.questProgress?.[reqQuestId] : undefined;
+  const reqQuestStatus = reqQuestEntry?.status ?? 'available';
+  const reqQuestProgress = reqQuestEntry?.progress ?? 0;
+  const reqQuestReadyToClaim =
+    reqQuestDef !== null && reqQuestStatus === 'active' && reqQuestProgress >= reqQuestDef.targetCount;
+  const questOk = reqQuestId === null || reqQuestStatus === 'claimed';
 
   const baseOk = req ? selfState.baseLevel >= req.minBaseLevel : false;
   const jobOk = req ? selfState.jobLevel >= req.minJobLevel : false;
   const goldOk = req ? selfState.gold >= req.goldCost : false;
-  const canAdvance = nextJobId !== null && baseOk && jobOk && goldOk && !busy;
+  const canAdvance = effectiveTarget !== null && baseOk && jobOk && goldOk && questOk && !busy;
 
-  const handleAdvance = async (): Promise<void> => {
-    if (!nextJobId || !canAdvance) return;
+  const handleAcceptJobQuest = async (): Promise<void> => {
+    if (!reqQuestId || busy) return;
     setBusy(true);
     setFeedback(null);
     try {
       const res = await requestWithAck<SelfState>((ack) =>
-        socket.emit('job:advance', { targetJob: nextJobId }, ack),
+        socket.emit('quest:accept', { questId: reqQuestId }, ack),
       );
       if (!res.ok) {
         setFeedback(res.error);
       } else {
-        soundEngine.play('levelUp');
-        const newDef = JOBS[res.data.job];
+        soundEngine.play('pickup');
         setFeedback(
-          `🌟 เปลี่ยนอาชีพเป็น ${newDef.name} (${newDef.nameTh}) สำเร็จ! ปลดล็อกสกิลใหม่ ${SKILLS[newDef.signatureSkill].name} และรับ +10 Status / +5 Skill Points!`,
+          `📜 รับเควส "${QUESTS[reqQuestId].nameTh}" แล้ว! ออกไปกำจัด ${MONSTERS[QUESTS[reqQuestId].targetMonsterId].name} ${QUESTS[reqQuestId].targetCount} ตัว แล้วกลับมาส่งเควสเพื่อเลือกอาชีพ!`,
         );
       }
     } finally {
@@ -67,13 +79,56 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
     }
   };
 
+  const handleClaimJobQuest = async (): Promise<void> => {
+    if (!reqQuestId || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await requestWithAck<SelfState>((ack) =>
+        socket.emit('quest:claim', { questId: reqQuestId }, ack),
+      );
+      if (!res.ok) {
+        setFeedback(res.error);
+      } else {
+        soundEngine.play('levelUp');
+        setFeedback('🎉 ส่งเควสเปลี่ยนอาชีพสำเร็จ! ตอนนี้คุณสามารถเลือก 1 ใน 6 สายอาชีพด้านล่างได้เลย!');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdvance = async (): Promise<void> => {
+    if (!effectiveTarget || !canAdvance) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await requestWithAck<SelfState>((ack) =>
+        socket.emit('job:advance', { targetJob: effectiveTarget }, ack),
+      );
+      if (!res.ok) {
+        setFeedback(res.error);
+      } else {
+        soundEngine.play('levelUp');
+        const newDef = JOBS[res.data.job];
+        setFeedback(
+          `🌟 เปลี่ยนอาชีพเป็น ${newDef.name} (${newDef.nameTh}) สำเร็จ! โหลดสกิลอาชีพใหม่ลงช่อง 1–9 พร้อมรับ +10 Status / +5 Skill Points แล้ว!`,
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const linearChain = isNoviceBranch ? [] : buildLinearChain(selfState.job);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-amber-400/55 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_55px_rgba(251,191,36,0.22)]"
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-amber-400/55 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_55px_rgba(251,191,36,0.22)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -83,7 +138,11 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
               ⚔️ ระบบเปลี่ยนอาชีพ (Job Advancement)
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              สายอาชีพปัจจุบัน: <span className="font-bold text-white">{currentJobDef.name}</span> ({currentJobDef.nameTh}) • {TIER_LABEL[currentJobDef.tier]}
+              อาชีพปัจจุบัน:{' '}
+              <span className="font-bold text-white">
+                {currentJobDef.nameTh} ({currentJobDef.name})
+              </span>{' '}
+              • Base LV.{selfState.baseLevel} / Job LV.{selfState.jobLevel}
             </p>
           </div>
           <button
@@ -101,69 +160,214 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
           </div>
         )}
 
-        {/* 3-Tier Evolution Track */}
-        <div className="mt-4">
-          <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2">
-            เส้นทางวิวัฒนาการคลาส (RO × MapleStory Path)
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {chain.map((tierJobId) => {
-              const def = JOBS[tierJobId];
-              const isCurrent = tierJobId === selfState.job;
-              const isUnlocked = def.tier <= currentJobDef.tier;
-              const sigSkill = SKILLS[def.signatureSkill];
+        {/* Novice Job Change Quest Banner (LV.10 / Job 10 -> Quest -> Choose 1 of 6) */}
+        {isNoviceBranch && reqQuestDef && (
+          <div
+            className={`mt-4 rounded-2xl border p-4 ${
+              reqQuestStatus === 'claimed'
+                ? 'border-emerald-400/60 bg-emerald-950/25'
+                : reqQuestReadyToClaim
+                  ? 'border-amber-300 bg-amber-950/35 shadow-[0_0_24px_rgba(251,191,36,0.25)]'
+                  : 'border-cyan-400/50 bg-slate-900/85'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                    เควสเปลี่ยนอาชีพ
+                  </span>
+                  <h3 className="text-sm font-black text-white">{reqQuestDef.nameTh}</h3>
+                  {reqQuestStatus === 'claimed' && (
+                    <span className="rounded bg-emerald-500/25 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                      ✅ ผ่านเควสแล้ว — เลือกอาชีพด้านล่างได้เลย!
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-slate-300">{reqQuestDef.description}</p>
 
-              return (
-                <div
-                  key={tierJobId}
-                  className={`relative rounded-2xl border p-3.5 flex flex-col items-center text-center transition ${
-                    isCurrent
-                      ? 'border-amber-400 bg-amber-950/30 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
-                      : isUnlocked
-                        ? 'border-emerald-500/40 bg-emerald-950/15'
-                        : 'border-slate-800 bg-slate-900/60'
-                  }`}
-                >
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
-                      isCurrent
-                        ? 'bg-amber-400 text-slate-950'
-                        : isUnlocked
-                          ? 'bg-emerald-500/25 text-emerald-300'
-                          : 'bg-slate-800 text-slate-400'
+                {reqQuestStatus === 'active' && (
+                  <div className="mt-2 max-w-md">
+                    <div className="flex justify-between text-[11px] font-bold">
+                      <span className="text-cyan-200">
+                        เป้าหมาย: กำจัด {MONSTERS[reqQuestDef.targetMonsterId].name}
+                      </span>
+                      <span className="font-mono text-white">
+                        {reqQuestProgress} / {reqQuestDef.targetCount}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${
+                          reqQuestReadyToClaim ? 'bg-amber-400' : 'bg-cyan-400'
+                        }`}
+                        style={{
+                          width: `${Math.min(100, Math.round((reqQuestProgress / reqQuestDef.targetCount) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0">
+                {reqQuestStatus === 'claimed' ? (
+                  <span className="inline-block rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-300">
+                    ✅ ปลดล็อก 6 สายแล้ว
+                  </span>
+                ) : reqQuestReadyToClaim ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleClaimJobQuest()}
+                    className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2 text-xs font-black text-slate-950 shadow hover:brightness-110 cursor-pointer animate-pulse"
+                  >
+                    {busy ? 'กำลังส่ง...' : '🎁 ส่งเควสเปลี่ยนอาชีพ!'}
+                  </button>
+                ) : reqQuestStatus === 'active' ? (
+                  <span className="inline-block rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200">
+                    กำลังทำเควส ({reqQuestProgress}/{reqQuestDef.targetCount})
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!baseOk || !jobOk || busy}
+                    onClick={() => void handleAcceptJobQuest()}
+                    className={`rounded-xl px-4 py-2 text-xs font-black transition ${
+                      baseOk && jobOk
+                        ? 'bg-gradient-to-r from-amber-400 via-fuchsia-500 to-cyan-500 text-slate-950 shadow hover:brightness-110 cursor-pointer'
+                        : 'border border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    {isCurrent ? `ปัจจุบัน • C${def.tier}` : `Class ${def.tier}`}
-                  </span>
-
-                  <div
-                    className="mt-2.5 rounded-xl p-2 border border-white/10"
-                    style={{ backgroundColor: `${def.palette.primary}30` }}
-                  >
-                    <PixelAvatar job={tierJobId} size={64} />
-                  </div>
-
-                  <div className="mt-2 text-sm font-black text-white">{def.name}</div>
-                  <div className="text-[11px] text-cyan-300">{def.nameTh}</div>
-
-                  {def.advanceReq ? (
-                    <div className="mt-2 text-[10px] font-mono text-slate-400">
-                      LV.{def.advanceReq.minBaseLevel} • Job {def.advanceReq.minJobLevel} •{' '}
-                      {def.advanceReq.goldCost.toLocaleString()} G
-                    </div>
-                  ) : (
-                    <div className="mt-2 text-[10px] font-mono text-slate-500">อาชีพเริ่มต้น</div>
-                  )}
-
-                  <div className="mt-2 w-full rounded-lg border border-fuchsia-500/25 bg-fuchsia-950/25 px-2 py-1.5 text-[10px]">
-                    <div className="font-bold text-fuchsia-300 truncate">⚡ {sigSkill.name}</div>
-                    <div className="text-slate-400 truncate">{sigSkill.nameTh}</div>
-                  </div>
-                </div>
-              );
-            })}
+                    {baseOk && jobOk
+                      ? busy
+                        ? 'กำลังรับ...'
+                        : '📜 รับเควสเปลี่ยนอาชีพ!'
+                      : '🔒 ต้องถึง LV.10 & Job 10'}
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Branching Selector (for Rookie Brawler) OR Linear Evolution Track (for Class 1/2/3) */}
+        {isNoviceBranch ? (
+          <div className="mt-4">
+            <div className="text-[11px] font-black uppercase tracking-wider text-amber-300 mb-2">
+              เลือกสายอาชีพที่ต้องการเปลี่ยน ({branchOptions.length} สาย)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {branchOptions.map((targetId) => {
+                const def = JOBS[targetId];
+                const isSelected = effectiveTarget === targetId;
+                const tier2 = def.advancesTo[0];
+                const tier3 = tier2 ? JOBS[tier2].advancesTo[0] : undefined;
+                return (
+                  <button
+                    key={targetId}
+                    type="button"
+                    onClick={() => setSelectedTarget(targetId)}
+                    className={`rounded-2xl border p-3 text-center transition cursor-pointer flex flex-col items-center ${
+                      isSelected
+                        ? 'border-amber-400 bg-amber-950/30 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
+                        : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                    }`}
+                  >
+                    <div
+                      className="rounded-xl p-1.5 border border-white/10"
+                      style={{ backgroundColor: `${def.palette.primary}30` }}
+                    >
+                      <PixelAvatar job={targetId} size={56} />
+                    </div>
+                    <div className="mt-2 text-xs font-black text-white">{def.name}</div>
+                    <div className="text-[10px] text-cyan-300">{def.nameTh}</div>
+                    {tier2 && (
+                      <div className="mt-1 text-[9px] text-amber-300/85 truncate max-w-full">
+                        → {JOBS[tier2].name}
+                        {tier3 ? ` → ${JOBS[tier3].name}` : ''}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2">
+              เส้นทางวิวัฒนาการคลาส (RO × MapleStory Path)
+            </div>
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                linearChain.length >= 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+              }`}
+            >
+              {linearChain.map((tierJobId) => {
+                const def = JOBS[tierJobId];
+                const isCurrent = tierJobId === selfState.job;
+                const currentIdx = linearChain.indexOf(selfState.job);
+                const thisIdx = linearChain.indexOf(tierJobId);
+                const isUnlocked = thisIdx <= currentIdx;
+                const sigSkill = SKILLS[def.signatureSkill];
+
+                return (
+                  <div
+                    key={tierJobId}
+                    className={`relative rounded-2xl border p-3 flex flex-col items-center text-center transition ${
+                      isCurrent
+                        ? 'border-amber-400 bg-amber-950/30 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
+                        : isUnlocked
+                          ? 'border-emerald-500/40 bg-emerald-950/15'
+                          : 'border-slate-800 bg-slate-900/60'
+                    }`}
+                  >
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                        isCurrent
+                          ? 'bg-amber-400 text-slate-950'
+                          : isUnlocked
+                            ? 'bg-emerald-500/25 text-emerald-300'
+                            : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {tierJobId === 'drifter'
+                        ? 'เริ่มต้น'
+                        : isCurrent
+                          ? `ปัจจุบัน • C${def.tier}`
+                          : `Class ${def.tier}`}
+                    </span>
+
+                    <div
+                      className="mt-2 rounded-xl p-1.5 border border-white/10"
+                      style={{ backgroundColor: `${def.palette.primary}30` }}
+                    >
+                      <PixelAvatar job={tierJobId} size={56} />
+                    </div>
+
+                    <div className="mt-2 text-xs font-black text-white">{def.name}</div>
+                    <div className="text-[10px] text-cyan-300">{def.nameTh}</div>
+
+                    {def.advanceReq ? (
+                      <div className="mt-1.5 text-[9px] font-mono text-slate-400">
+                        LV.{def.advanceReq.minBaseLevel} • Job {def.advanceReq.minJobLevel}
+                        {def.advanceReq.goldCost > 0
+                          ? ` • ${def.advanceReq.goldCost.toLocaleString()} G`
+                          : ' • เควส'}
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 text-[9px] font-mono text-slate-500">LV.1</div>
+                    )}
+
+                    <div className="mt-1.5 w-full rounded-lg border border-fuchsia-500/25 bg-fuchsia-950/25 px-1.5 py-1 text-[9px]">
+                      <div className="font-bold text-fuchsia-300 truncate">⚡ {sigSkill.name}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Next Advancement Requirements & Rewards */}
         {nextJobDef && req ? (
@@ -171,7 +375,7 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-black text-white">
-                  ขั้นตอนถัดไป: เปลี่ยนเป็น{' '}
+                  อาชีพเป้าหมาย:{' '}
                   <span className="text-amber-300">{nextJobDef.name}</span> ({nextJobDef.nameTh})
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">{nextJobDef.theme}</p>
@@ -207,25 +411,40 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
                   {selfState.jobLevel} / {req.minJobLevel}
                 </span>
               </div>
-              <div
-                className={`rounded-xl border px-3 py-2 flex items-center justify-between ${
-                  goldOk
-                    ? 'border-emerald-500/45 bg-emerald-950/30 text-emerald-200'
-                    : 'border-rose-500/40 bg-rose-950/25 text-rose-200'
-                }`}
-              >
-                <span>{goldOk ? '✅' : '❌'} Gold</span>
-                <span className="font-mono font-black">
-                  {selfState.gold.toLocaleString()} / {req.goldCost.toLocaleString()}
-                </span>
-              </div>
+              {reqQuestDef ? (
+                <div
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between ${
+                    questOk
+                      ? 'border-emerald-500/45 bg-emerald-950/30 text-emerald-200'
+                      : 'border-rose-500/40 bg-rose-950/25 text-rose-200'
+                  }`}
+                >
+                  <span>{questOk ? '✅' : '❌'} เควสเปลี่ยนอาชีพ</span>
+                  <span className="font-mono font-black">
+                    {questOk ? 'ผ่านแล้ว' : `${reqQuestProgress}/${reqQuestDef.targetCount}`}
+                  </span>
+                </div>
+              ) : (
+                <div
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between ${
+                    goldOk
+                      ? 'border-emerald-500/45 bg-emerald-950/30 text-emerald-200'
+                      : 'border-rose-500/40 bg-rose-950/25 text-rose-200'
+                  }`}
+                >
+                  <span>{goldOk ? '✅' : '❌'} Gold</span>
+                  <span className="font-mono font-black">
+                    {selfState.gold.toLocaleString()} / {req.goldCost.toLocaleString()}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Bonus Stats & Newly Unlocked Skill */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
                 <div className="text-[11px] font-bold text-cyan-300 mb-1.5">
-                  🎁 โบนัสพลังถาวรที่จะได้รับ
+                  🎁 ของขวัญ & โบนัสพลังถาวร
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono font-bold text-amber-200">
@@ -234,6 +453,12 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
                   <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono font-bold text-cyan-200">
                     +5 Skill Pts
                   </span>
+                  {isNoviceBranch && (
+                    <span className="rounded bg-fuchsia-500/25 px-2 py-0.5 font-bold text-fuchsia-200">
+                      🎁 +2{' '}
+                      {ITEMS[QUESTS.starter_slime_hunt.jobRewardGear[nextJobDef.family].itemId].name}
+                    </span>
+                  )}
                   {nextJobDef.advanceBonusStats &&
                     STAT_KEYS.map((key) => {
                       const val = nextJobDef.advanceBonusStats?.[key];
@@ -249,14 +474,15 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
                     })}
                 </div>
                 <div className="mt-2 text-[11px] text-slate-400">
-                  HP Factor ×{nextJobDef.hpFactor} • Base ASPD {nextJobDef.baseAspd} • ความเร็ว{' '}
-                  {nextJobDef.moveSpeed}
+                  {isNoviceBranch
+                    ? 'รีเซ็ตคืนแต้ม Skill Tree ให้ฟรี + โหลดสกิลอาชีพใหม่ลงช่อง 1–9 อัตโนมัติ'
+                    : `HP Factor ×${nextJobDef.hpFactor} • Base ASPD ${nextJobDef.baseAspd} • ความเร็ว ${nextJobDef.moveSpeed}`}
                 </div>
               </div>
 
               <div className="rounded-xl border border-fuchsia-500/35 bg-fuchsia-950/25 p-3">
                 <div className="text-[11px] font-bold text-fuchsia-300 mb-1">
-                  ⚡ สกิลใหม่ที่จะปลดล็อก
+                  ⚡ สกิลเด่นประจำอาชีพ
                 </div>
                 {(() => {
                   const sk = SKILLS[nextJobDef.signatureSkill];
@@ -293,8 +519,12 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
               {busy
                 ? 'กำลังเปลี่ยนอาชีพ...'
                 : canAdvance
-                  ? `✨ เปลี่ยนอาชีพเป็น ${nextJobDef.name} (${nextJobDef.nameTh})!`
-                  : 'ยังไม่ครบเงื่อนไข Base LV / Job LV / Gold'}
+                  ? `✨ ยืนยันเปลี่ยนอาชีพเป็น ${nextJobDef.name} (${nextJobDef.nameTh})!`
+                  : !baseOk || !jobOk
+                    ? `ต้องมี Base LV.${req.minBaseLevel} และ Job LV.${req.minJobLevel} ขึ้นไป`
+                    : !questOk
+                      ? 'กรุณารับและส่งเควสเปลี่ยนอาชีพด้านบนให้เสร็จก่อน'
+                      : 'Gold ไม่เพียงพอ'}
             </button>
           </div>
         ) : (

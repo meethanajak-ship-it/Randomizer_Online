@@ -113,11 +113,23 @@ export function HudOverlay({
   const hasNoQuestsStarted = Object.keys(selfState.questProgress ?? {}).length === 0;
   const nextJobId = job.advancesTo[0] ?? null;
   const nextJobReq = nextJobId ? JOBS[nextJobId].advanceReq : undefined;
+  const isNovice = selfState.job === 'drifter';
+  const jobQuestEntry = selfState.questProgress?.job_change_trial;
+  const noviceLevelMet = selfState.baseLevel >= 10 && selfState.jobLevel >= 10;
+  const reqQuestMet =
+    !nextJobReq?.requiredQuestId ||
+    selfState.questProgress?.[nextJobReq.requiredQuestId]?.status === 'claimed';
   const canAdvanceJob =
     nextJobReq !== undefined &&
     selfState.baseLevel >= nextJobReq.minBaseLevel &&
     selfState.jobLevel >= nextJobReq.minJobLevel &&
-    selfState.gold >= nextJobReq.goldCost;
+    selfState.gold >= nextJobReq.goldCost &&
+    reqQuestMet;
+  const noviceQuestActionReady =
+    isNovice &&
+    noviceLevelMet &&
+    (jobQuestEntry === undefined ||
+      (jobQuestEntry.status === 'active' && jobQuestEntry.progress >= 5));
 
   return (
     <>
@@ -232,10 +244,10 @@ export function HudOverlay({
             </div>
             <div className="text-[11px] text-cyan-300 truncate flex items-center gap-1">
               <span className="rounded bg-cyan-500/20 border border-cyan-400/40 px-1 text-[9px] font-black text-cyan-200 shrink-0">
-                C{job.tier}
+                {isNovice ? 'ฝึกหัด' : `C${job.tier}`}
               </span>
               <span className="truncate">
-                {job.name} • LV {selfState.baseLevel}/{selfState.jobLevel}
+                {isNovice ? job.nameTh : job.name} • LV {selfState.baseLevel}/{selfState.jobLevel}
               </span>
             </div>
             {selfState.chaosAffix ? (
@@ -343,7 +355,7 @@ export function HudOverlay({
           type="button"
           onClick={onOpenJobAdvance}
           className={`mt-1.5 w-full rounded-xl border py-1.5 text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
-            canAdvanceJob
+            canAdvanceJob || noviceQuestActionReady
               ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-fuchsia-500/35 to-cyan-500/35 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)] animate-pulse'
               : nextJobId === null
                 ? 'border-amber-500/40 bg-amber-950/25 text-amber-300/90 hover:bg-amber-950/40'
@@ -351,11 +363,21 @@ export function HudOverlay({
           }`}
         >
           <span>
-            {canAdvanceJob
-              ? `✨ พร้อมเปลี่ยนอาชีพเป็น ${nextJobId ? JOBS[nextJobId].name : ''}! [J]`
-              : nextJobId === null
-                ? `👑 คลาสสูงสุด C3 (${job.name}) [J]`
-                : `⚔️ เปลี่ยนอาชีพ [J] (LV.${nextJobReq?.minBaseLevel ?? 15} / Job ${nextJobReq?.minJobLevel ?? 10})`}
+            {isNovice
+              ? canAdvanceJob
+                ? '✨ เลือกเปลี่ยนอาชีพ (6 สาย)! [J]'
+                : noviceLevelMet
+                  ? jobQuestEntry?.status === 'active'
+                    ? jobQuestEntry.progress >= 5
+                      ? '🎁 ส่งเควสเปลี่ยนอาชีพ! [J]'
+                      : `📜 เควสเปลี่ยนอาชีพ (${jobQuestEntry.progress}/5) [J]`
+                    : '📜 รับเควสเปลี่ยนอาชีพ (LV.10/10)! [J]'
+                  : '⚔️ เปลี่ยนอาชีพ [J] (LV.10 / Job 10)'
+              : canAdvanceJob
+                ? `✨ พร้อมเปลี่ยนอาชีพเป็น ${nextJobId ? JOBS[nextJobId].name : ''}! [J]`
+                : nextJobId === null
+                  ? `👑 คลาสสูงสุด C3 (${job.name}) [J]`
+                  : `⚔️ เปลี่ยนอาชีพ [J] (LV.${nextJobReq?.minBaseLevel ?? 25} / Job ${nextJobReq?.minJobLevel ?? 18})`}
           </span>
         </button>
       </aside>

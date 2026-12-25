@@ -240,7 +240,17 @@ export type HotbarSlot =
   | { kind: 'item'; itemId: ItemId }
   | null;
 
-export type Hotbar = readonly [HotbarSlot, HotbarSlot, HotbarSlot, HotbarSlot];
+export type Hotbar = readonly [
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+  HotbarSlot,
+];
 
 export interface JobDef {
   id: JobId;
@@ -758,6 +768,7 @@ export interface ClientToServerEvents {
   'party:kick': (payload: { targetCharacterId: string }, ack: Ack<PartyState>) => void;
   'warp:use': (payload: { portalId: WarpPortalId }, ack: Ack<{ mapId: MapId }>) => void;
   'skill:upgrade': (payload: { nodeId: SkillTreeNodeId }, ack: Ack<SelfState>) => void;
+  'hotbar:set': (payload: { slotIndex: number; slot: HotbarSlot }, ack: Ack<SelfState>) => void;
   'chat:send': (payload: { text: string }) => void;
   'player:respawn': () => void;
 }

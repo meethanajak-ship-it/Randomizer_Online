@@ -10,12 +10,14 @@ import {
   CHAT_RATE_LIMIT_MS,
   DEFAULT_MAP_ID,
   FIELD_EVENTS,
+  HOTBAR_SLOT_COUNT,
   ITEMS,
   JOBS,
   MAPS,
   MONSTERS,
   MUTATIONS,
   PICKUP_RANGE,
+  SKILLS,
   TICK_MS,
   WARP_COOLDOWN_MS,
   WARP_PORTALS,
@@ -37,6 +39,8 @@ import type {
   FieldEventId,
   FieldState,
   GroundDropSnapshot,
+  Hotbar,
+  HotbarSlot,
   ItemId,
   MapId,
   MonsterId,
@@ -273,6 +277,7 @@ export class GameLoop {
       gold: player.gold,
       chaosAffix: player.chaosAffix,
       pendingAffix: player.pendingAffix,
+      hotbar: player.hotbar,
       x: player.x,
       z: player.z,
       inventory: player.inventory.map((item) => ({ ...item })),
@@ -537,6 +542,54 @@ export class GameLoop {
     const player = this.players.get(characterId);
     if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
     return this.chaosDiceService.upgradeSkillNode(this.ctx, player, nodeId);
+  }
+
+  setHotbarSlot(
+    characterId: string,
+    slotIndex: number,
+    slot: HotbarSlot,
+  ): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= HOTBAR_SLOT_COUNT) {
+      return { ok: false, error: `ช่องคีย์ลัดต้องอยู่ระหว่าง 1 ถึง ${HOTBAR_SLOT_COUNT}` };
+    }
+
+    if (slot !== null) {
+      if (slot.kind === 'skill') {
+        const skillDef = SKILLS[slot.skillId];
+        if (skillDef.job !== player.job) {
+          return { ok: false, error: 'ไม่สามารถใส่สกิลของอาชีพอื่นลงช่องคีย์ลัดได้' };
+        }
+      } else {
+        const eff = ITEMS[slot.itemId].effect.type;
+        if (eff !== 'heal_hp' && eff !== 'heal_sp' && eff !== 'equip') {
+          return { ok: false, error: 'ไอเทมนี้ไม่สามารถวางในช่องคีย์ลัดได้' };
+        }
+      }
+    }
+
+    const nextSlots: HotbarSlot[] = [...player.hotbar];
+    while (nextSlots.length < HOTBAR_SLOT_COUNT) nextSlots.push(null);
+    nextSlots[slotIndex] = slot;
+
+    const updatedHotbar: Hotbar = [
+      nextSlots[0] ?? null,
+      nextSlots[1] ?? null,
+      nextSlots[2] ?? null,
+      nextSlots[3] ?? null,
+      nextSlots[4] ?? null,
+      nextSlots[5] ?? null,
+      nextSlots[6] ?? null,
+      nextSlots[7] ?? null,
+      nextSlots[8] ?? null,
+    ];
+    player.hotbar = updatedHotbar;
+
+    this.callbacks.onSaveCharacter?.(this.toPersistPayload(player), 'hotbar');
+    const state = this.toSelfState(player);
+    this.callbacks.onSelfUpdate?.(player.socketId, state);
+    return { ok: true, data: state };
   }
 
   forceFieldEvent(eventId: FieldEventId, now: number = Date.now()): FieldState {

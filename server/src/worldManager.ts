@@ -12,6 +12,7 @@ import type {
   DiceResult,
   FieldEventId,
   FieldState,
+  HotbarSlot,
   ItemId,
   MapId,
   MonsterId,
@@ -310,6 +311,16 @@ export class WorldManager {
     const loop = this.getPlayerLoop(characterId);
     if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
     return loop.upgradeSkillNode(characterId, nodeId);
+  }
+
+  setHotbarSlot(
+    characterId: string,
+    slotIndex: number,
+    slot: HotbarSlot,
+  ): AckResult<SelfState> {
+    const loop = this.getPlayerLoop(characterId);
+    if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return loop.setHotbarSlot(characterId, slotIndex, slot);
   }
 
   createParty(characterId: string): AckResult<PartyState> {

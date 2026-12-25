@@ -130,7 +130,7 @@ function parseHotbarSlot(raw: unknown): HotbarSlot {
 }
 
 function parseHotbar(raw: unknown, job: JobId): Hotbar {
-  if (!Array.isArray(raw) || raw.length !== 4) {
+  if (!Array.isArray(raw) || (raw.length !== 4 && raw.length !== 9)) {
     return JOBS[job].defaultHotbar;
   }
   return [
@@ -138,6 +138,11 @@ function parseHotbar(raw: unknown, job: JobId): Hotbar {
     parseHotbarSlot(raw[1]),
     parseHotbarSlot(raw[2]),
     parseHotbarSlot(raw[3]),
+    parseHotbarSlot(raw[4]),
+    parseHotbarSlot(raw[5]),
+    parseHotbarSlot(raw[6]),
+    parseHotbarSlot(raw[7]),
+    parseHotbarSlot(raw[8]),
   ];
 }
 
@@ -501,6 +506,7 @@ export interface CharacterPersistPayload {
   readonly gold: number;
   readonly chaosAffix: ChaosAffix | null;
   readonly pendingAffix: ChaosAffix | null;
+  readonly hotbar: Hotbar;
   readonly x: number;
   readonly z: number;
   readonly inventory: readonly InventoryEntry[];
@@ -532,6 +538,7 @@ export async function saveCharacterFull(
       gold: Math.max(0, Math.floor(data.gold)),
       chaos_affix: data.chaosAffix,
       pending_affix: data.pendingAffix,
+      hotbar: data.hotbar,
       pos_x: Number.isFinite(data.x) ? Math.round(data.x * 100) / 100 : 0,
       pos_z: Number.isFinite(data.z) ? Math.round(data.z * 100) / 100 : 0,
     })

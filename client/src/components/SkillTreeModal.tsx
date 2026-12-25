@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  HOTBAR_SLOT_COUNT,
   JOBS,
   JOB_SKILL_TREE,
   MODIFIER_KEYS,
@@ -9,13 +10,14 @@ import {
   skillCooldownForLevel,
   skillPowerMultiplierForLevel,
 } from '@game/shared';
-import type { ModifierKey, Modifiers, SelfState, SkillTreeNodeId } from '@game/shared';
+import type { HotbarSlot, ModifierKey, Modifiers, SelfState, SkillTreeNodeId } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
 
 interface SkillTreeModalProps {
   readonly socket: GameClientSocket;
   readonly selfState: SelfState;
+  readonly onSetHotbarSlot: (slotIndex: number, slot: HotbarSlot) => void;
   readonly onClose: () => void;
 }
 
@@ -54,7 +56,12 @@ function formatScaledModifiers(perLevel: Modifiers, level: number): string {
   return parts.join(' • ') || '-';
 }
 
-export function SkillTreeModal({ socket, selfState, onClose }: SkillTreeModalProps) {
+export function SkillTreeModal({
+  socket,
+  selfState,
+  onSetHotbarSlot,
+  onClose,
+}: SkillTreeModalProps) {
   const [busyNode, setBusyNode] = useState<SkillTreeNodeId | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -182,24 +189,47 @@ export function SkillTreeModal({ socket, selfState, onClose }: SkillTreeModalPro
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={!canUpgrade}
-                    onClick={() => void handleUpgrade(nodeId)}
-                    className={`shrink-0 rounded-xl px-4 py-2 text-xs font-black transition ${
-                      isMax
-                        ? 'border border-amber-400/40 bg-amber-500/15 text-amber-300 cursor-default'
-                        : canUpgrade
-                          ? 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white hover:brightness-110 cursor-pointer shadow'
-                          : 'border border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {isMax
-                      ? 'MAX'
-                      : busyNode === nodeId
-                        ? 'กำลังอัป...'
-                        : 'อัปเกรด (-1 SP)'}
-                  </button>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!canUpgrade}
+                      onClick={() => void handleUpgrade(nodeId)}
+                      className={`rounded-xl px-4 py-2 text-xs font-black transition ${
+                        isMax
+                          ? 'border border-amber-400/40 bg-amber-500/15 text-amber-300 cursor-default'
+                          : canUpgrade
+                            ? 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white hover:brightness-110 cursor-pointer shadow'
+                            : 'border border-slate-700 bg-slate-900 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {isMax
+                        ? 'MAX'
+                        : busyNode === nodeId
+                          ? 'กำลังอัป...'
+                          : 'อัปเกรด (-1 SP)'}
+                    </button>
+                    {def.kind === 'active' && def.skillId && (
+                      <select
+                        aria-label={`ใส่สกิล ${def.name} ลงช่องคีย์ลัด`}
+                        value=""
+                        onChange={(e) => {
+                          const idx = Number.parseInt(e.target.value, 10);
+                          if (!Number.isNaN(idx) && def.skillId) {
+                            onSetHotbarSlot(idx, { kind: 'skill', skillId: def.skillId });
+                            setFeedback(`ใส่สกิล ${def.name} ลงช่อง [${idx + 1}] แล้ว`);
+                          }
+                        }}
+                        className="rounded-lg border border-fuchsia-400/45 bg-slate-900 px-2 py-1 text-[10px] font-bold text-fuchsia-200 cursor-pointer"
+                      >
+                        <option value="">ใส่ช่อง 1–9</option>
+                        {Array.from({ length: HOTBAR_SLOT_COUNT }, (_, i) => (
+                          <option key={i} value={i}>
+                            ใส่ช่อง [{i + 1}]
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
               </div>
             );

@@ -145,6 +145,7 @@ export type SaveReason =
   | 'affix'
   | 'shop'
   | 'skill_up'
+  | 'hotbar'
   | 'warp'
   | 'respawn'
   | 'disconnect';

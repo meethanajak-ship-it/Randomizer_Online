@@ -1,5 +1,6 @@
-import { ITEMS, SKILLS } from '@game/shared';
-import type { HotbarSlot, SelfState, SkillId } from '@game/shared';
+import { useState } from 'react';
+import { HOTBAR_SLOT_COUNT, ITEMS, JOBS, SKILLS } from '@game/shared';
+import type { HotbarSlot, ItemId, SelfState, SkillId } from '@game/shared';
 
 export interface LocalCastBar {
   readonly skillId: SkillId;
@@ -13,7 +14,29 @@ interface HotbarProps {
   readonly nowTick: number;
   readonly approxServerNow: number;
   readonly onTriggerSlot: (slot: HotbarSlot) => void;
+  readonly onSetSlot: (slotIndex: number, slot: HotbarSlot) => void;
 }
+
+const SKILL_ICON: Readonly<Record<SkillId, string>> = {
+  iaido_slash: '⚔️',
+  plasma_bolt: '⚡',
+  rapid_shot: '🔫',
+  nano_heal: '💚',
+};
+
+const ITEM_ICON: Readonly<Record<ItemId, string>> = {
+  red_potion: '🧪',
+  energy_drink: '🔋',
+  slime_core: '🟢',
+  cyber_chip: '💾',
+  cursed_talisman: '🧿',
+  laser_katana: '🗡️',
+  plasma_staff: '🪄',
+  neon_blaster: '🔫',
+  samurai_armor: '🛡️',
+  cyber_cloak: '🧥',
+  chaos_dice: '🎲',
+};
 
 export function Hotbar({
   selfState,
@@ -21,7 +44,11 @@ export function Hotbar({
   nowTick,
   approxServerNow,
   onTriggerSlot,
+  onSetSlot,
 }: HotbarProps) {
+  const [editingSlot, setEditingSlot] = useState<number | null>(null);
+  const [editMode, setEditMode] = useState<boolean>(false);
+
   const castProgress = localCast
     ? Math.min(
         100,
@@ -32,18 +59,33 @@ export function Hotbar({
     ? Math.max(0, (localCast.startedAt + localCast.durationMs - nowTick) / 1000).toFixed(1)
     : '0.0';
 
-  const getInventoryQty = (itemId: string): number =>
-    selfState.inventory.find((entry) => entry.itemId === itemId)?.quantity ?? 0;
+  const getInventoryEntry = (itemId: ItemId) =>
+    selfState.inventory.find((entry) => entry.itemId === itemId);
+
+  const signatureSkillId = JOBS[selfState.job].signatureSkill;
+  const signatureSkill = SKILLS[signatureSkillId];
+
+  const assignableItems = selfState.inventory.filter((entry) => {
+    const eff = ITEMS[entry.itemId].effect.type;
+    return entry.quantity > 0 && (eff === 'heal_hp' || eff === 'heal_sp' || eff === 'equip');
+  });
+
+  const handleAssign = (slot: HotbarSlot): void => {
+    if (editingSlot === null) return;
+    onSetSlot(editingSlot, slot);
+    setEditingSlot(null);
+  };
 
   return (
-    <section className="pointer-events-auto absolute bottom-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2">
+    <section className="pointer-events-auto absolute bottom-2.5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
+      {/* Compact Cast Bar */}
       {localCast && (
-        <div className="w-72 rounded-xl border border-fuchsia-400/70 bg-slate-950/90 backdrop-blur-md px-3 py-2 shadow-[0_0_24px_rgba(217,70,239,0.4)]">
-          <div className="flex justify-between text-xs font-bold text-fuchsia-200 mb-1">
+        <div className="w-60 rounded-lg border border-fuchsia-400/70 bg-slate-950/90 backdrop-blur-md px-2.5 py-1.5 shadow-[0_0_20px_rgba(217,70,239,0.4)]">
+          <div className="flex justify-between text-[11px] font-bold text-fuchsia-200 mb-1">
             <span>ร่าย {SKILLS[localCast.skillId].name}</span>
             <span className="font-mono">{castRemainingSec}s</span>
           </div>
-          <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+          <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-fuchsia-500 via-cyan-400 to-white transition-all duration-75"
               style={{ width: `${castProgress}%` }}
@@ -52,17 +94,114 @@ export function Hotbar({
         </div>
       )}
 
-      <div className="flex gap-2 rounded-2xl border border-slate-700/80 bg-slate-950/85 backdrop-blur-md p-2 shadow-2xl">
-        {selfState.hotbar.map((slot, idx) => {
+      {/* Quick-Assign Popover for Selected Shortcut Slot */}
+      {editingSlot !== null && (
+        <div className="w-72 sm:w-80 rounded-xl border border-cyan-400/60 bg-slate-950/95 backdrop-blur-md p-2.5 shadow-2xl text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5 mb-2">
+            <span className="font-black text-cyan-300">
+              ตั้งค่าช่องคีย์ลัด [{editingSlot + 1}]
+            </span>
+            <div className="flex items-center gap-1">
+              {selfState.hotbar[editingSlot] !== null && (
+                <button
+                  type="button"
+                  onClick={() => handleAssign(null)}
+                  className="rounded border border-rose-500/50 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                >
+                  ล้างช่อง
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEditingSlot(null)}
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white cursor-pointer"
+              >
+                ปิด
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+            <div className="text-[10px] font-bold uppercase text-fuchsia-300">สกิลอาชีพ</div>
+            <button
+              type="button"
+              onClick={() => handleAssign({ kind: 'skill', skillId: signatureSkillId })}
+              className="w-full flex items-center justify-between gap-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-950/35 px-2.5 py-1.5 text-left hover:bg-fuchsia-900/45 cursor-pointer"
+            >
+              <span className="font-bold text-white truncate">
+                {SKILL_ICON[signatureSkillId]} {signatureSkill.name}{' '}
+                <span className="text-[10px] text-slate-300">({signatureSkill.nameTh})</span>
+              </span>
+              <span className="text-[10px] font-mono text-sky-300 shrink-0">
+                SP {signatureSkill.spCost}
+              </span>
+            </button>
+
+            <div className="text-[10px] font-bold uppercase text-amber-300 pt-1">
+              ยาและอุปกรณ์ในกระเป๋า ({assignableItems.length})
+            </div>
+            {assignableItems.length === 0 ? (
+              <div className="text-[11px] text-slate-500 italic py-1">
+                ยังไม่มียาหรืออุปกรณ์ในกระเป๋า
+              </div>
+            ) : (
+              assignableItems.map((entry) => {
+                const def = ITEMS[entry.itemId];
+                const plus = entry.upgradeLevel > 0 ? `+${entry.upgradeLevel} ` : '';
+                return (
+                  <button
+                    key={entry.itemId}
+                    type="button"
+                    onClick={() => handleAssign({ kind: 'item', itemId: entry.itemId })}
+                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1.5 text-left hover:border-amber-400/60 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <span className="font-bold text-white truncate">
+                      {ITEM_ICON[entry.itemId]}{' '}
+                      <span className="text-amber-300">{plus}</span>
+                      {def.name}{' '}
+                      <span className="text-[10px] text-slate-400">({def.nameTh})</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-cyan-300 shrink-0">
+                      ×{entry.quantity}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Compact 1-9 Shortcut Bar */}
+      <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/85 backdrop-blur-md p-1.5 shadow-2xl">
+        {Array.from({ length: HOTBAR_SLOT_COUNT }, (_, idx) => {
+          const slot = selfState.hotbar[idx] ?? null;
+          const isEditingThis = editingSlot === idx;
+
           if (slot === null) {
             return (
-              <div
+              <button
                 key={idx}
-                className="w-24 sm:w-28 rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-2 text-left opacity-50"
+                type="button"
+                title={`ช่อง [${idx + 1}] ว่าง — คลิกเพื่อใส่สกิลหรือไอเทม`}
+                onClick={() => setEditingSlot(isEditingThis ? null : idx)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setEditingSlot(isEditingThis ? null : idx);
+                }}
+                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-lg border flex items-center justify-center transition cursor-pointer ${
+                  isEditingThis
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400'
+                    : editMode
+                      ? 'border-dashed border-cyan-400/60 bg-slate-900/75 text-cyan-300 hover:bg-cyan-500/15'
+                      : 'border-slate-800 bg-slate-900/55 text-slate-600 hover:border-slate-600 hover:text-slate-300'
+                }`}
               >
-                <div className="text-[10px] font-mono font-bold text-slate-500">[{idx + 1}]</div>
-                <div className="text-[11px] text-slate-600 mt-1">ว่าง</div>
-              </div>
+                <span className="absolute top-0.5 left-1 text-[9px] font-mono font-bold text-slate-500">
+                  {idx + 1}
+                </span>
+                <span className="text-xs font-bold">+</span>
+              </button>
             );
           }
 
@@ -72,38 +211,45 @@ export function Hotbar({
             const cdLeftMs = Math.max(0, cdEndsAt - approxServerNow);
             const onCd = cdLeftMs > 0;
             const noSp = selfState.sp < skill.spCost;
-            const disabled = onCd || noSp || selfState.hp <= 0;
+            const disabled = !editMode && (onCd || noSp || selfState.hp <= 0);
 
             return (
               <button
                 key={idx}
                 type="button"
                 disabled={disabled}
-                onClick={() => onTriggerSlot(slot)}
-                className={`relative w-24 sm:w-28 rounded-xl border px-2.5 py-2 text-left transition overflow-hidden ${
-                  disabled
-                    ? 'border-slate-800 bg-slate-900/80 opacity-65 cursor-not-allowed'
-                    : 'border-fuchsia-500/50 bg-fuchsia-950/40 hover:border-fuchsia-400 hover:bg-fuchsia-900/40 active:scale-95 cursor-pointer'
+                title={`[${idx + 1}] ${skill.name} (${skill.nameTh}) • SP ${skill.spCost} • คลิกขวาเพื่อเปลี่ยน`}
+                onClick={() => {
+                  if (editMode) setEditingSlot(isEditingThis ? null : idx);
+                  else onTriggerSlot(slot);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setEditingSlot(isEditingThis ? null : idx);
+                }}
+                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-lg border flex flex-col items-center justify-center transition overflow-hidden ${
+                  isEditingThis
+                    ? 'border-cyan-400 bg-fuchsia-950/60 ring-1 ring-cyan-400 cursor-pointer'
+                    : disabled
+                      ? 'border-slate-800 bg-slate-900/80 opacity-60 cursor-not-allowed'
+                      : 'border-fuchsia-500/55 bg-fuchsia-950/45 hover:border-fuchsia-300 hover:bg-fuchsia-900/50 active:scale-95 cursor-pointer'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-mono">
-                  <span className="font-bold text-fuchsia-300">[{idx + 1}]</span>
-                  <span className={noSp ? 'text-rose-400 font-bold' : 'text-sky-300'}>
-                    SP {skill.spCost}
-                  </span>
-                </div>
-                <div className="text-xs font-extrabold text-white truncate mt-0.5">
-                  {skill.name}
-                </div>
-                <div className="text-[10px] text-slate-400 truncate">
-                  {skill.castTimeMs > 0
-                    ? `Cast ${(skill.castTimeMs / 1000).toFixed(1)}s`
-                    : 'Instant'}
-                </div>
+                <span className="absolute top-0.5 left-1 text-[9px] font-mono font-bold text-fuchsia-300">
+                  {idx + 1}
+                </span>
+                <span className="text-base leading-none">{SKILL_ICON[slot.skillId]}</span>
+                <span
+                  className={`absolute bottom-0.5 right-1 text-[8px] font-mono font-bold ${
+                    noSp ? 'text-rose-400' : 'text-sky-300'
+                  }`}
+                >
+                  {skill.spCost}
+                </span>
 
-                {onCd && (
-                  <div className="absolute inset-0 bg-slate-950/75 flex items-center justify-center font-mono text-sm font-black text-amber-300">
-                    {(cdLeftMs / 1000).toFixed(1)}s
+                {onCd && !editMode && (
+                  <div className="absolute inset-0 bg-slate-950/80 flex items-center justify-center font-mono text-[11px] font-black text-amber-300">
+                    {(cdLeftMs / 1000).toFixed(1)}
                   </div>
                 )}
               </button>
@@ -111,33 +257,75 @@ export function Hotbar({
           }
 
           const item = ITEMS[slot.itemId];
-          const qty = getInventoryQty(slot.itemId);
-          const disabled = qty <= 0 || selfState.hp <= 0;
+          const invEntry = getInventoryEntry(slot.itemId);
+          const qty = invEntry?.quantity ?? 0;
+          const isEquip = item.effect.type === 'equip';
+          const isEquipped = invEntry?.equipped === true;
+          const upgradeLv = invEntry?.upgradeLevel ?? 0;
+          const disabled = !editMode && (qty <= 0 || selfState.hp <= 0);
+
           return (
             <button
               key={idx}
               type="button"
               disabled={disabled}
-              onClick={() => onTriggerSlot(slot)}
-              className={`relative w-24 sm:w-28 rounded-xl border px-2.5 py-2 text-left transition ${
-                disabled
-                  ? 'border-slate-800 bg-slate-900/60 opacity-50 cursor-not-allowed'
-                  : 'border-amber-500/40 bg-amber-950/30 hover:border-amber-400 hover:bg-amber-900/35 active:scale-95 cursor-pointer'
+              title={`[${idx + 1}] ${upgradeLv > 0 ? `+${upgradeLv} ` : ''}${item.name} (${item.nameTh}) • คลิกขวาเพื่อเปลี่ยน`}
+              onClick={() => {
+                if (editMode) setEditingSlot(isEditingThis ? null : idx);
+                else onTriggerSlot(slot);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setEditingSlot(isEditingThis ? null : idx);
+              }}
+              className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-lg border flex flex-col items-center justify-center transition ${
+                isEditingThis
+                  ? 'border-cyan-400 bg-amber-950/50 ring-1 ring-cyan-400 cursor-pointer'
+                  : disabled
+                    ? 'border-slate-800 bg-slate-900/60 opacity-45 cursor-not-allowed'
+                    : isEquipped
+                      ? 'border-cyan-400 bg-cyan-950/55 hover:bg-cyan-900/50 active:scale-95 cursor-pointer'
+                      : 'border-amber-500/45 bg-amber-950/35 hover:border-amber-300 hover:bg-amber-900/40 active:scale-95 cursor-pointer'
               }`}
             >
-              <div className="flex items-center justify-between text-[10px] font-mono">
-                <span className="font-bold text-amber-300">[{idx + 1}]</span>
-                <span className="font-bold text-cyan-300">×{qty}</span>
-              </div>
-              <div className="text-xs font-extrabold text-white truncate mt-0.5">{item.name}</div>
-              <div className="text-[10px] text-slate-400 truncate">{item.nameTh}</div>
+              <span className="absolute top-0.5 left-1 text-[9px] font-mono font-bold text-amber-300">
+                {idx + 1}
+              </span>
+              {isEquipped && (
+                <span className="absolute top-0.5 right-1 h-1.5 w-1.5 rounded-full bg-cyan-300" />
+              )}
+              <span className="text-base leading-none">{ITEM_ICON[slot.itemId]}</span>
+              <span className="absolute bottom-0.5 right-1 text-[8px] font-mono font-bold text-cyan-200">
+                {isEquip ? (upgradeLv > 0 ? `+${upgradeLv}` : 'EQ') : `×${qty}`}
+              </span>
             </button>
           );
         })}
+
+        {/* Compact Edit Mode Toggle */}
+        <button
+          type="button"
+          title="โหมดจัดเรียงช่องคีย์ลัด 1–9 (หรือคลิกขวาที่ช่องใดก็ได้)"
+          onClick={() => {
+            setEditMode((prev) => {
+              const next = !prev;
+              if (!next) setEditingSlot(null);
+              return next;
+            });
+          }}
+          className={`ml-0.5 w-8 h-10 sm:h-11 rounded-lg border flex items-center justify-center text-xs transition cursor-pointer ${
+            editMode
+              ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
+              : 'border-slate-700/80 bg-slate-900/80 text-slate-400 hover:text-white hover:border-slate-500'
+          }`}
+        >
+          ⚙
+        </button>
       </div>
 
-      <div className="hidden sm:block rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-1 text-[11px] text-slate-400">
-        คลิกมอนตี • 1–4 สกิล/ยา • E เก็บของ • F ร้านค้า NPC • C สเตตัส • I กระเป๋า • M เสียง
+      {/* Ultra-slim key hint */}
+      <div className="hidden md:block rounded-lg bg-slate-950/65 px-2.5 py-0.5 text-[10px] text-slate-400">
+        1–9 คีย์ลัด (คลิกขวาจัดช่อง) • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • P ปาร์ตี้
       </div>
     </section>
   );

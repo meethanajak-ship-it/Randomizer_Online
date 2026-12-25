@@ -18,6 +18,7 @@ import type {
   Ack,
   AffixChoice,
   ClientToServerEvents,
+  HotbarSlot,
   InterServerEvents,
   MapId,
   MoveDirIntent,
@@ -614,6 +615,42 @@ export function attachSocketServer(
         return;
       }
       safeAck(ack, world.upgradeSkillNode(charId, payload['nodeId']));
+    });
+
+    socket.on('hotbar:set', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ตั้งค่าช่องคีย์ลัดถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || typeof payload['slotIndex'] !== 'number') {
+        flagTamper(socket, 'hotbar:set malformed');
+        safeAck(ack, { ok: false, error: 'ข้อมูลช่องคีย์ลัดไม่ถูกต้อง' });
+        return;
+      }
+      const rawSlot = payload['slot'];
+      let parsedSlot: HotbarSlot = null;
+      if (rawSlot !== null) {
+        if (!isRecord(rawSlot)) {
+          flagTamper(socket, 'hotbar:set invalid slot');
+          safeAck(ack, { ok: false, error: 'รูปแบบช่องคีย์ลัดไม่ถูกต้อง' });
+          return;
+        }
+        if (rawSlot['kind'] === 'skill' && isSkillId(rawSlot['skillId'])) {
+          parsedSlot = { kind: 'skill', skillId: rawSlot['skillId'] };
+        } else if (rawSlot['kind'] === 'item' && isItemId(rawSlot['itemId'])) {
+          parsedSlot = { kind: 'item', itemId: rawSlot['itemId'] };
+        } else {
+          flagTamper(socket, 'hotbar:set unknown kind');
+          safeAck(ack, { ok: false, error: 'สกิลหรือไอเทมที่เลือกไม่ถูกต้อง' });
+          return;
+        }
+      }
+      safeAck(ack, world.setHotbarSlot(charId, payload['slotIndex'], parsedSlot));
     });
 
     socket.on('player:respawn', () => {

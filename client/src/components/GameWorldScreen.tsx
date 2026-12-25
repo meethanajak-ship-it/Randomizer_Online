@@ -241,10 +241,44 @@ export function GameWorldScreen({
           targetId: selectedMonsterIdRef.current,
         });
       } else {
-        socket.emit('item:use', { itemId: slot.itemId });
+        const itemDef = ITEMS[slot.itemId];
+        if (itemDef.effect.type === 'equip') {
+          const entry = selfState.inventory.find((e) => e.itemId === slot.itemId);
+          if (!entry || entry.quantity <= 0) {
+            setNotice(`ไม่มี ${itemDef.nameTh} ในกระเป๋า`);
+            return;
+          }
+          soundEngine.play('pickup');
+          socket.emit('item:equip', { itemId: slot.itemId, equip: !entry.equipped });
+        } else {
+          socket.emit('item:use', { itemId: slot.itemId });
+        }
       }
     },
-    [socket, selfState.hp],
+    [socket, selfState.hp, selfState.inventory],
+  );
+
+  const handleSetHotbarSlot = useCallback(
+    (slotIndex: number, slot: HotbarSlot): void => {
+      soundEngine.unlock();
+      void requestWithAck<SelfState>((ack) =>
+        socket.emit('hotbar:set', { slotIndex, slot }, ack),
+      ).then((res) => {
+        if (!res.ok) {
+          setNotice(res.error);
+        } else {
+          soundEngine.play('pickup');
+          if (slot === null) {
+            setNotice(`ล้างช่องคีย์ลัด [${slotIndex + 1}] แล้ว`);
+          } else if (slot.kind === 'skill') {
+            setNotice(`ใส่สกิล ${SKILLS[slot.skillId].name} ลงช่อง [${slotIndex + 1}] แล้ว`);
+          } else {
+            setNotice(`ใส่ ${ITEMS[slot.itemId].nameTh} ลงช่อง [${slotIndex + 1}] แล้ว`);
+          }
+        }
+      });
+    },
+    [socket],
   );
 
   // Mount pure Three.js GameEngine
@@ -832,7 +866,7 @@ export function GameWorldScreen({
         return;
       }
 
-      if (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4') {
+      if (event.key >= '1' && event.key <= '9') {
         const slot = selfState.hotbar[Number.parseInt(event.key, 10) - 1] ?? null;
         if (slot) {
           event.preventDefault();
@@ -1174,6 +1208,7 @@ export function GameWorldScreen({
         nowTick={nowTick}
         approxServerNow={approxServerNow}
         onTriggerSlot={triggerHotbarSlot}
+        onSetSlot={handleSetHotbarSlot}
       />
 
       {statusModalOpen && (
@@ -1188,6 +1223,7 @@ export function GameWorldScreen({
         <InventoryPanel
           socket={socket}
           selfState={selfState}
+          onSetHotbarSlot={handleSetHotbarSlot}
           onClose={() => setInventoryOpen(false)}
         />
       )}
@@ -1204,6 +1240,7 @@ export function GameWorldScreen({
         <SkillTreeModal
           socket={socket}
           selfState={selfState}
+          onSetHotbarSlot={handleSetHotbarSlot}
           onClose={() => setSkillTreeOpen(false)}
         />
       )}

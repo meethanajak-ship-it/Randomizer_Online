@@ -86,6 +86,7 @@ export const BOSS_AOE_SKILL_NAME_TH = 'คลื่นอสูรทลาย�
 export const MAX_SKILL_LEVEL = 5;
 export const WARP_COOLDOWN_MS = 2_500;
 export const GM_MAX_EXTRA_SPAWNS = 20;
+export const HOTBAR_SLOT_COUNT = 9;
 
 /** Damage factor applied when a chaos-mutated monster resists the incoming damage kind (50% resistance). */
 export const CHAOS_RESIST_DAMAGE_FACTOR = 0.5;
@@ -221,6 +222,11 @@ export const JOBS: Readonly<Record<JobId, JobDef>> = {
       { kind: 'item', itemId: 'red_potion' },
       { kind: 'item', itemId: 'energy_drink' },
       null,
+      null,
+      null,
+      null,
+      null,
+      null,
     ],
     palette: { primary: '#3f7d4e', secondary: '#c9a66b', accent: '#7fd6ff' },
   },
@@ -242,6 +248,11 @@ export const JOBS: Readonly<Record<JobId, JobDef>> = {
       { kind: 'skill', skillId: 'iaido_slash' },
       { kind: 'item', itemId: 'red_potion' },
       { kind: 'item', itemId: 'energy_drink' },
+      null,
+      null,
+      null,
+      null,
+      null,
       null,
     ],
     palette: { primary: '#b3262e', secondary: '#1d1d24', accent: '#f2d16b' },
@@ -265,6 +276,11 @@ export const JOBS: Readonly<Record<JobId, JobDef>> = {
       { kind: 'item', itemId: 'red_potion' },
       { kind: 'item', itemId: 'energy_drink' },
       null,
+      null,
+      null,
+      null,
+      null,
+      null,
     ],
     palette: { primary: '#5b2bd9', secondary: '#141433', accent: '#ff3df2' },
   },
@@ -286,6 +302,11 @@ export const JOBS: Readonly<Record<JobId, JobDef>> = {
       { kind: 'skill', skillId: 'rapid_shot' },
       { kind: 'item', itemId: 'red_potion' },
       { kind: 'item', itemId: 'energy_drink' },
+      null,
+      null,
+      null,
+      null,
+      null,
       null,
     ],
     palette: { primary: '#0fb7c9', secondary: '#23232b', accent: '#ffe14d' },

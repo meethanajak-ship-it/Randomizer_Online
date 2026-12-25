@@ -1,11 +1,12 @@
-import { ITEMS, MODIFIER_KEYS, mergeModifiers, upgradeBonusForSlot } from '@game/shared';
-import type { ItemId, ModifierKey, Modifiers, SelfState } from '@game/shared';
+import { HOTBAR_SLOT_COUNT, ITEMS, MODIFIER_KEYS, mergeModifiers, upgradeBonusForSlot } from '@game/shared';
+import type { HotbarSlot, ItemId, ModifierKey, Modifiers, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import type { GameClientSocket } from '../lib/socket';
 
 interface InventoryPanelProps {
   readonly socket: GameClientSocket;
   readonly selfState: SelfState;
+  readonly onSetHotbarSlot: (slotIndex: number, slot: HotbarSlot) => void;
   readonly onClose: () => void;
 }
 
@@ -41,7 +42,12 @@ function summarizeBonus(mods: Modifiers): string {
   return parts.join(', ');
 }
 
-export function InventoryPanel({ socket, selfState, onClose }: InventoryPanelProps) {
+export function InventoryPanel({
+  socket,
+  selfState,
+  onSetHotbarSlot,
+  onClose,
+}: InventoryPanelProps) {
   const handleToggleEquip = (itemId: ItemId, currentlyEquipped: boolean): void => {
     soundEngine.play('pickup');
     socket.emit('item:equip', { itemId, equip: !currentlyEquipped });
@@ -134,7 +140,7 @@ export function InventoryPanel({ socket, selfState, onClose }: InventoryPanelPro
 
                     {isEquip && def.effect.type === 'equip' && (
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
-                        <span className="text-[10px] text-cyan-300">
+                        <span className="text-[10px] text-cyan-300 truncate">
                           {summarizeBonus(
                             mergeModifiers(
                               def.effect.bonus,
@@ -142,23 +148,61 @@ export function InventoryPanel({ socket, selfState, onClose }: InventoryPanelPro
                             ),
                           )}
                         </span>
-                        <button
-                          type="button"
-                          disabled={!entry.equipped && !canJobEquip}
-                          onClick={() => handleToggleEquip(entry.itemId, entry.equipped)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                            entry.equipped
-                              ? 'border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
-                              : 'bg-cyan-600 text-white hover:bg-cyan-500'
-                          }`}
-                        >
-                          {entry.equipped ? 'ถอดออก' : canJobEquip ? 'สวมใส่' : 'ต่างอาชีพ'}
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <select
+                            aria-label={`ใส่ ${def.name} ลงช่องคีย์ลัด`}
+                            value=""
+                            onChange={(e) => {
+                              const idx = Number.parseInt(e.target.value, 10);
+                              if (!Number.isNaN(idx)) {
+                                onSetHotbarSlot(idx, { kind: 'item', itemId: entry.itemId });
+                              }
+                            }}
+                            className="rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] font-bold text-slate-300 cursor-pointer"
+                          >
+                            <option value="">ช่อง 1–9</option>
+                            {Array.from({ length: HOTBAR_SLOT_COUNT }, (_, i) => (
+                              <option key={i} value={i}>
+                                ใส่ช่อง [{i + 1}]
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!entry.equipped && !canJobEquip}
+                            onClick={() => handleToggleEquip(entry.itemId, entry.equipped)}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                              entry.equipped
+                                ? 'border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                                : 'bg-cyan-600 text-white hover:bg-cyan-500'
+                            }`}
+                          >
+                            {entry.equipped ? 'ถอดออก' : canJobEquip ? 'สวมใส่' : 'ต่างอาชีพ'}
+                          </button>
+                        </div>
                       </div>
                     )}
 
                     {isConsumable && (
-                      <div className="flex justify-end pt-1 border-t border-slate-800/80">
+                      <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-800/80">
+                        <select
+                          aria-label={`ใส่ ${def.name} ลงช่องคีย์ลัด`}
+                          value=""
+                          onChange={(e) => {
+                            const idx = Number.parseInt(e.target.value, 10);
+                            if (!Number.isNaN(idx)) {
+                              onSetHotbarSlot(idx, { kind: 'item', itemId: entry.itemId });
+                            }
+                          }}
+                          className="rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] font-bold text-slate-300 cursor-pointer"
+                        >
+                          <option value="">ช่อง 1–9</option>
+                          {Array.from({ length: HOTBAR_SLOT_COUNT }, (_, i) => (
+                            <option key={i} value={i}>
+                              ใส่ช่อง [{i + 1}]
+                            </option>
+                          ))}
+                        </select>
                         <button
                           type="button"
                           disabled={selfState.hp <= 0}

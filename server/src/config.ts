@@ -46,6 +46,14 @@ function parsePort(raw: string | undefined, fallback: number): number {
   return parsed;
 }
 
+function normalizeSupabaseUrl(raw: string): string {
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return raw.replace(/\/+$/, '');
+  }
+}
+
 export function loadConfig(): ServerConfig {
   return {
     port: parsePort(process.env['PORT'], SERVER_PORT),
@@ -53,7 +61,7 @@ export function loadConfig(): ServerConfig {
       process.env['CLIENT_ORIGIN']?.trim() ||
       process.env['RENDER_EXTERNAL_URL']?.trim() ||
       `http://localhost:${CLIENT_PORT}`,
-    supabaseUrl: readRequiredEnv('SUPABASE_URL'),
+    supabaseUrl: normalizeSupabaseUrl(readRequiredEnv('SUPABASE_URL')),
     supabaseServiceRoleKey: readRequiredEnv('SUPABASE_SERVICE_ROLE_KEY'),
     gmUserIds: parseGmUserIds(process.env['GM_USER_IDS']),
   };

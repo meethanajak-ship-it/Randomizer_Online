@@ -7,15 +7,25 @@ import { CLIENT_PORT } from '@game/shared';
 
 const clientDir = dirname(fileURLToPath(import.meta.url));
 
+function normalizeSupabaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, clientDir, '');
-  const resolvedSupabaseUrl = (
+  const resolvedSupabaseUrl = normalizeSupabaseUrl(
     env['VITE_SUPABASE_URL'] ||
-    process.env['VITE_SUPABASE_URL'] ||
-    env['SUPABASE_URL'] ||
-    process.env['SUPABASE_URL'] ||
-    ''
-  ).trim();
+      process.env['VITE_SUPABASE_URL'] ||
+      env['SUPABASE_URL'] ||
+      process.env['SUPABASE_URL'] ||
+      '',
+  );
 
   return {
     plugins: [react(), tailwindcss()],

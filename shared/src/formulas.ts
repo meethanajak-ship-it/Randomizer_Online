@@ -15,6 +15,7 @@ import {
   FIELD_EVENTS,
   ITEMS,
   JOBS,
+  JOB_SKILLS,
   JOB_SKILL_TREE,
   MAX_ASPD,
   MAX_BASE_LEVEL,
@@ -52,6 +53,7 @@ import type {
   MonsterResist,
   Modifiers,
   MutationType,
+  SkillId,
   SkillLevels,
   SkillTreeNodeId,
   StatKey,
@@ -227,6 +229,21 @@ export function upgradeBonusForSlot(slot: EquipSlot, upgradeLevel: number): Modi
   }
 }
 
+/** True if `job` (or its starter family) is allowed to equip an item. */
+export function canJobEquip(job: JobId, allowedJobs: readonly JobId[]): boolean {
+  return allowedJobs.includes(job) || allowedJobs.includes(JOBS[job].family);
+}
+
+/** True if `job` has unlocked `skillId` (including inherited lower-tier skills). */
+export function canJobUseSkill(job: JobId, skillId: SkillId): boolean {
+  return JOB_SKILLS[job].includes(skillId);
+}
+
+/** Returns the 3 Skill Tree nodes belonging to `job`'s class line. */
+export function getSkillTreeForJob(job: JobId): readonly SkillTreeNodeId[] {
+  return JOB_SKILL_TREE[JOBS[job].family];
+}
+
 /** Collects base + upgrade equip bonuses for the given equipped items. */
 export function equipmentModifiers(
   equipped: readonly (ItemId | EquippedItemInput)[],
@@ -237,7 +254,7 @@ export function equipmentModifiers(
     const itemId = typeof entry === 'string' ? entry : entry.itemId;
     const upgradeLevel = typeof entry === 'string' ? 0 : entry.upgradeLevel;
     const effect = ITEMS[itemId].effect;
-    if (effect.type === 'equip' && effect.jobs.includes(job)) {
+    if (effect.type === 'equip' && canJobEquip(job, effect.jobs)) {
       sets.push(effect.bonus);
       if (upgradeLevel > 0) {
         sets.push(upgradeBonusForSlot(effect.slot, upgradeLevel));
@@ -321,7 +338,7 @@ export function getSkillNodeLevel(
 }
 
 export function getActiveSkillLevel(job: JobId, skillLevels: SkillLevels | undefined): number {
-  const activeNodeId = JOB_SKILL_TREE[job].find(
+  const activeNodeId = getSkillTreeForJob(job).find(
     (nodeId) => SKILL_TREE_NODES[nodeId].kind === 'active',
   );
   if (!activeNodeId) return 1;
@@ -346,7 +363,7 @@ export function skillTreeModifiers(
   skillLevels: SkillLevels | undefined,
 ): Modifiers {
   const sets: Modifiers[] = [];
-  for (const nodeId of JOB_SKILL_TREE[job]) {
+  for (const nodeId of getSkillTreeForJob(job)) {
     const def = SKILL_TREE_NODES[nodeId];
     if (def.kind !== 'passive') continue;
     const lv = getSkillNodeLevel(nodeId, skillLevels);

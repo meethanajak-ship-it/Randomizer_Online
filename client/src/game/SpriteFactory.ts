@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { JOBS, JOB_IDS, MONSTERS, MONSTER_IDS, NPC_IDS } from '@game/shared';
-import type { ItemId, JobId, MonsterId, NpcId } from '@game/shared';
+import type { ItemId, JobId, JobTier, MonsterId, NpcId, StarterJobId } from '@game/shared';
 
 export type JobSpriteFrame = 'idle' | 'walkA' | 'walkB';
 export type MonsterSpriteFrame = 'idle' | 'move';
@@ -33,7 +33,7 @@ const CUSTOM_MONSTER_SPRITES: Partial<Record<MonsterId, string>> = {};
 const GRID_SIZE = 16;
 const PIXEL_SCALE = 8;
 
-const JOB_IDLE_GRIDS: Readonly<Record<JobId, readonly string[]>> = {
+const FAMILY_IDLE_GRIDS: Readonly<Record<StarterJobId, readonly string[]>> = {
   drifter: [
     '.....OOOOOO.....',
     '....OPPPPPPO....',
@@ -106,7 +106,70 @@ const JOB_IDLE_GRIDS: Readonly<Record<JobId, readonly string[]>> = {
     '....OOO.OOO.....',
     '................',
   ],
+  assassin: [
+    '....OOOOOOOO....',
+    '...OSSSSSSSSO...',
+    '..OSSPPPPPPSSO..',
+    '..OSOKKKKKKOSO..',
+    '..OSOAOKKOAOSO..',
+    '...OOSAAAASOO...',
+    '..OOOPPPPPPOOO..',
+    '.OPPPAAAAAAPPPO.',
+    '.OP.OPPPPPPO.PO.',
+    '.A..OSSSSSSO..A.',
+    'A...OPPPPPPO...A',
+    '....OSO..OSO....',
+    '...OSSO..OSSO...',
+    '...OPO....OPO...',
+    '...OOO....OOO...',
+    '................',
+  ],
+  acolyte: [
+    '....OAAAAAAO....',
+    '...OA......AO...',
+    '....OOOOOOOO....',
+    '...OPPPPPPPPO...',
+    '...OPKKKKKKPO...',
+    '...OPKOKKOKPO...',
+    '...OOPPPPPPOO...',
+    '..OPPPWAAWPPPO..',
+    '..OPPPWAAWPPPO..',
+    '..OP.PPWWPP.PO..',
+    '..O..PPWWPP..O..',
+    '....OPPPPPPO....',
+    '....OPOAAOPO....',
+    '....OSS..SSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
 };
+
+function drawTierOverlay(
+  ctx: CanvasRenderingContext2D,
+  tier: JobTier,
+  accent: string,
+): void {
+  const px = (x: number, y: number, w: number, h: number, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, w * PIXEL_SCALE, h * PIXEL_SCALE);
+  };
+
+  if (tier === 2) {
+    px(2, 6, 2, 1, '#e2e8f0');
+    px(12, 6, 2, 1, '#e2e8f0');
+    px(6, 0, 4, 1, accent);
+    px(7, 0, 2, 1, '#ffffff');
+  } else if (tier === 3) {
+    px(5, 0, 1, 2, '#fde047');
+    px(7, 0, 2, 2, '#fde047');
+    px(10, 0, 1, 2, '#fde047');
+    px(5, 1, 6, 1, '#f59e0b');
+    px(0, 6, 2, 4, accent);
+    px(14, 6, 2, 4, accent);
+    px(1, 5, 1, 2, '#ffffff');
+    px(14, 5, 1, 2, '#ffffff');
+  }
+}
 
 const MONSTER_GRIDS: Readonly<
   Record<MonsterId, Readonly<Record<MonsterSpriteFrame, readonly string[]>>>
@@ -260,6 +323,7 @@ function renderGrid(
   grid: readonly string[],
   palette: { readonly primary: string; readonly secondary: string; readonly accent: string },
   includeSkin: boolean,
+  tier?: JobTier,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = GRID_SIZE * PIXEL_SCALE;
@@ -290,6 +354,10 @@ function renderGrid(
         ctx.fillStyle = color;
         ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, PIXEL_SCALE, PIXEL_SCALE);
       }
+    }
+
+    if (tier !== undefined) {
+      drawTierOverlay(ctx, tier, palette.accent);
     }
   }
 
@@ -372,6 +440,15 @@ function drawGearOverlay(
     px(12, 9, 2, 1, '#c084fc'); // rift hilt
     px(13, 5, 1, 4, '#34d399'); // emerald dimensional blade
     px(14, 4, 1, 3, '#a7f3d0');
+  } else if (weapon === 'shadow_katar') {
+    px(0, 7, 2, 3, '#a855f7'); // left shadow claw
+    px(1, 5, 1, 3, '#f0abfc'); // left glowing edge
+    px(14, 7, 2, 3, '#a855f7'); // right shadow claw
+    px(14, 5, 1, 3, '#f0abfc'); // right glowing edge
+  } else if (weapon === 'holy_mace') {
+    px(13, 4, 1, 8, '#f59e0b'); // golden mace shaft
+    px(12, 2, 3, 2, '#fde047'); // radiant cross head
+    px(13, 1, 1, 4, '#ffffff'); // holy cross light
   }
 }
 
@@ -386,12 +463,13 @@ export class SpriteFactory {
   constructor() {
     const jobMap = {} as Record<JobId, JobSpriteSet>;
     for (const jobId of JOB_IDS) {
-      const idleGrid = JOB_IDLE_GRIDS[jobId];
-      const pal = JOBS[jobId].palette;
+      const jobDef = JOBS[jobId];
+      const idleGrid = FAMILY_IDLE_GRIDS[jobDef.family];
+      const pal = jobDef.palette;
       const set: JobSpriteSet = {
-        idle: renderGrid(idleGrid, pal, true),
-        walkA: renderGrid(buildWalkGrid(idleGrid, 'A'), pal, true),
-        walkB: renderGrid(buildWalkGrid(idleGrid, 'B'), pal, true),
+        idle: renderGrid(idleGrid, pal, true, jobDef.tier),
+        walkA: renderGrid(buildWalkGrid(idleGrid, 'A'), pal, true, jobDef.tier),
+        walkB: renderGrid(buildWalkGrid(idleGrid, 'B'), pal, true, jobDef.tier),
       };
       jobMap[jobId] = set;
 
@@ -463,11 +541,13 @@ export class SpriteFactory {
     const cached = this.equippedCache.get(key);
     if (cached) return cached;
 
+    const jobDef = JOBS[job];
+    const idleGrid = FAMILY_IDLE_GRIDS[jobDef.family];
     const baseGrid =
       frame === 'idle'
-        ? JOB_IDLE_GRIDS[job]
-        : buildWalkGrid(JOB_IDLE_GRIDS[job], frame === 'walkA' ? 'A' : 'B');
-    const baseTex = renderGrid(baseGrid, JOBS[job].palette, true);
+        ? idleGrid
+        : buildWalkGrid(idleGrid, frame === 'walkA' ? 'A' : 'B');
+    const baseTex = renderGrid(baseGrid, jobDef.palette, true, jobDef.tier);
     const canvas = baseTex.image as HTMLCanvasElement;
     const ctx = canvas.getContext('2d');
     if (ctx) {

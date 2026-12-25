@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import {
   DEFAULT_MAP_ID,
   isItemId,
+  isJobId,
   isQuestId,
   isSkillId,
   isSkillTreeNodeId,
@@ -688,6 +689,24 @@ export function attachSocketServer(
         return;
       }
       safeAck(ack, world.claimQuestReward(charId, payload['questId']));
+    });
+
+    socket.on('job:advance', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isJobId(payload['targetJob'])) {
+        flagTamper(socket, 'job:advance malformed');
+        safeAck(ack, { ok: false, error: 'อาชีพเป้าหมายไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.advanceJob(charId, payload['targetJob']));
     });
 
     socket.on('player:respawn', () => {

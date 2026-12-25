@@ -9,6 +9,8 @@ import {
   FIELD_EVENT_IDS,
   ITEMS,
   ITEM_IDS,
+  JOBS,
+  JOB_IDS,
   MAPS,
   MAP_IDS,
   MAX_BASE_LEVEL,
@@ -22,6 +24,7 @@ import {
   isAffixId,
   isFieldEventId,
   isItemId,
+  isJobId,
   isMapId,
   isMonsterId,
   isMutationType,
@@ -131,8 +134,30 @@ export async function executeGmCommand(
       return {
         ok: true,
         feedback:
-          'คำสั่ง GM: /god | /heal | /give <itemId> [จำนวน] [+ตีบวก] | /gold <จำนวน> | /level <base> [job] | /stat <stat|all> <ค่า> | /affix <affixId|legendary> | /tp <mapId> | /spawn <mon> [mut] | /clear | /event <eventId> | /announce <ข้อความ> | /kick <ชื่อ> | /ban <ชื่อ>',
+          'คำสั่ง GM: /god | /heal | /job <jobId> | /give <itemId> [จำนวน] [+ตีบวก] | /gold <จำนวน> | /level <base> [job] | /stat <stat|all> <ค่า> | /affix <affixId|legendary> | /tp <mapId> | /spawn <mon> [mut] | /clear | /event <eventId> | /announce <ข้อความ> | /kick <ชื่อ> | /ban <ชื่อ>',
       };
+
+    case '/job': {
+      const jobArg = args[0]?.toLowerCase();
+      if (!isJobId(jobArg)) {
+        return {
+          ok: false,
+          feedback: `วิธีใช้: /job <${JOB_IDS.join(' | ')}>`,
+        };
+      }
+      const def = JOBS[jobArg];
+      deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
+        p.job = jobArg;
+        p.hotbar = def.defaultHotbar;
+        p.skillCooldowns = {};
+        p.hp = 999_999;
+        p.sp = 999_999;
+      });
+      return {
+        ok: true,
+        feedback: `⚔️ เปลี่ยนอาชีพ GM เป็น ${def.name} (${def.nameTh}) [Tier ${def.tier}] พร้อมสลับ Hotbar แล้ว`,
+      };
+    }
 
     case '/god': {
       const ok = deps.world.mutatePlayerAsGm(executor.characterId, (p) => {
@@ -179,6 +204,8 @@ export async function executeGmCommand(
         giveOrUpgrade('laser_katana', 1, 10);
         giveOrUpgrade('plasma_staff', 1, 10);
         giveOrUpgrade('neon_blaster', 1, 10);
+        giveOrUpgrade('shadow_katar', 1, 10);
+        giveOrUpgrade('holy_mace', 1, 10);
         giveOrUpgrade('samurai_armor', 1, 10);
         giveOrUpgrade('cyber_cloak', 1, 10);
         giveOrUpgrade('cursed_talisman', 1, 10);

@@ -18,22 +18,48 @@ interface HotbarProps {
 }
 
 const SKILL_ICON: Readonly<Record<SkillId, string>> = {
+  // samurai line
   iaido_slash: '⚔️',
   sakura_whirl: '🌸',
   dragon_fang: '🐉',
   bushido_guard: '❤️‍🔥',
+  crimson_drive: '🔥',
+  dragon_breath: '☄️',
+  // cybermage line
   plasma_bolt: '⚡',
   nova_pulse: '💥',
   glitch_chain: '⛓️',
   data_barrier: '💠',
+  meteor_storm: '🌠',
+  astral_collapse: '🌌',
+  // gunner line
   rapid_shot: '🔫',
   rail_snipe: '🎯',
   plasma_grenade: '💣',
   stim_pack: '💉',
+  arrow_storm: '🏹',
+  orbital_barrage: '🛰️',
+  // drifter line
   nano_heal: '💚',
   rift_strike: '🌀',
   chaos_wave: '🌊',
   multiverse_burst: '✨',
+  chaos_meteor: '🎲',
+  reality_break: '🪐',
+  // assassin line
+  double_stab: '🗡️',
+  shadow_shuriken: '🥷',
+  venom_burst: '☠️',
+  shadow_step: '💨',
+  sonic_blow: '⚡',
+  cross_impact: '❌',
+  // acolyte line
+  holy_light: '✝️',
+  divine_heal: '💖',
+  magnus_wave: '🌟',
+  blessing_surge: '🕊️',
+  sanctuary_pulse: '⛪',
+  judex_nova: '☀️',
 };
 
 const ITEM_ICON: Readonly<Record<ItemId, string>> = {
@@ -52,6 +78,8 @@ const ITEM_ICON: Readonly<Record<ItemId, string>> = {
   apprentice_wand: '✨',
   arcade_pistol: '🔫',
   rift_dagger: '🗡️',
+  shadow_katar: '🗡️',
+  holy_mace: '✝️',
 };
 
 export function Hotbar({
@@ -353,7 +381,7 @@ export function Hotbar({
 
       {/* Ultra-slim key hint */}
       <div className="hidden md:block rounded-lg bg-slate-950/65 px-2.5 py-0.5 text-[10px] text-slate-400">
-        1–9 คีย์ลัด (คลิกขวาจัดช่อง) • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • P ปาร์ตี้
+        1–9 คีย์ลัด (คลิกขวาจัดช่อง) • J เปลี่ยนอาชีพ • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • P ปาร์ตี้
       </div>
     </section>
   );

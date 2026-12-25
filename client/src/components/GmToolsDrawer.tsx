@@ -4,6 +4,8 @@ import {
   FIELD_EVENT_IDS,
   ITEMS,
   ITEM_IDS,
+  JOBS,
+  JOB_IDS,
   MAPS,
   MAP_IDS,
   MONSTERS,
@@ -11,15 +13,22 @@ import {
   MUTATIONS,
   MUTATION_TYPES,
 } from '@game/shared';
-import type { FieldEventId, ItemId, MapId, MonsterId, MutationType } from '@game/shared';
+import type { FieldEventId, ItemId, JobId, MapId, MonsterId, MutationType } from '@game/shared';
 
 interface GmToolsDrawerProps {
   readonly currentMapId: MapId;
+  readonly currentJob: JobId;
   readonly onRunCommand: (command: string) => void;
   readonly onClose: () => void;
 }
 
-export function GmToolsDrawer({ currentMapId, onRunCommand, onClose }: GmToolsDrawerProps) {
+export function GmToolsDrawer({
+  currentMapId,
+  currentJob,
+  onRunCommand,
+  onClose,
+}: GmToolsDrawerProps) {
+  const [selectedJob, setSelectedJob] = useState<JobId>(currentJob);
   const [selectedItem, setSelectedItem] = useState<ItemId>('chaos_dice');
   const [itemQty, setItemQty] = useState<number>(20);
   const [itemUpgrade, setItemUpgrade] = useState<number>(10);
@@ -78,6 +87,33 @@ export function GmToolsDrawer({ currentMapId, onRunCommand, onClose }: GmToolsDr
             className="rounded-xl border border-fuchsia-400/45 bg-fuchsia-500/15 py-1.5 font-bold text-fuchsia-200 hover:bg-fuchsia-500/25 cursor-pointer"
           >
             🎲 Affix ตำนาน
+          </button>
+        </div>
+      </div>
+
+      {/* Instant Class Switch (/job) */}
+      <div className="space-y-1.5 border-t border-slate-800 pt-2.5">
+        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+          เปลี่ยนอาชีพทดสอบ (/job) — 18 คลาส
+        </div>
+        <div className="flex gap-1.5">
+          <select
+            value={selectedJob}
+            onChange={(e) => setSelectedJob(e.target.value as JobId)}
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-white"
+          >
+            {JOB_IDS.map((jid) => (
+              <option key={jid} value={jid}>
+                [C{JOBS[jid].tier}] {JOBS[jid].name} ({JOBS[jid].nameTh})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onRunCommand(`/job ${selectedJob}`)}
+            className="rounded-lg bg-amber-500 px-3 py-1.5 font-black text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
+          >
+            สลับ
           </button>
         </div>
       </div>

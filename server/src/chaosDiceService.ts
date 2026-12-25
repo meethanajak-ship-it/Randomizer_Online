@@ -6,9 +6,14 @@ import {
   AFFIXES,
   CHAOS_DICE_GOLD_COST,
   CHAOS_DICE_ITEM,
+  HOTBAR_SLOT_COUNT,
   ITEMS,
   JOBS,
+  MAX_STAT,
   SKILL_TREE_NODES,
+  STAT_KEYS,
+  canJobEquip,
+  clamp,
   getSkillNodeLevel,
   rollAffix,
   statRaiseTotalCost,
@@ -18,7 +23,10 @@ import type {
   AffixChoice,
   ChaosAffix,
   DiceResult,
+  Hotbar,
+  HotbarSlot,
   ItemId,
+  JobId,
   SelfState,
   SkillTreeNodeId,
   StatKey,
@@ -77,7 +85,7 @@ export class ChaosDiceService {
     }
 
     if (equip) {
-      if (!def.effect.jobs.includes(player.job)) {
+      if (!canJobEquip(player.job, def.effect.jobs)) {
         ctx.callbacks.onNotice?.(
           player.socketId,
           'invalid_intent',
@@ -186,7 +194,7 @@ export class ChaosDiceService {
     nodeId: SkillTreeNodeId,
   ): AckResult<SelfState> {
     const def = SKILL_TREE_NODES[nodeId];
-    if (def.job !== player.job) {
+    if (def.job !== JOBS[player.job].family) {
       return { ok: false, error: 'สกิลนี้ไม่ตรงกับอาชีพของคุณ' };
     }
     if (player.skillPoints < 1) {
@@ -214,6 +222,116 @@ export class ChaosDiceService {
     ctx.recomputeDerived(player);
 
     ctx.callbacks.onSaveCharacter?.(ctx.toPersistPayload(player), 'skill_up');
+    const state = ctx.toSelfState(player);
+    ctx.callbacks.onSelfUpdate?.(player.socketId, state);
+    return { ok: true, data: state };
+  }
+
+  /**
+   * Advances a player from their current Job Tier to the next Job Tier
+   * (Tier 1 -> Tier 2 at Base LV 15 / Job LV 10, Tier 2 -> Tier 3 at Base LV 40 / Job LV 25).
+   */
+  advanceJob(
+    ctx: WorldContext,
+    player: WorldPlayer,
+    targetJobId: JobId,
+    now: number,
+  ): AckResult<SelfState> {
+    const currentDef = JOBS[player.job];
+    if (!currentDef.advancesTo.includes(targetJobId)) {
+      return { ok: false, error: 'ไม่สามารถเปลี่ยนไปยังอาชีพนี้จากคลาสปัจจุบันได้' };
+    }
+
+    const targetDef = JOBS[targetJobId];
+    const req = targetDef.advanceReq;
+    if (!req) {
+      return { ok: false, error: 'ไม่พบเงื่อนไขการเปลี่ยนอาชีพเป้าหมาย' };
+    }
+    if (player.baseLevel < req.minBaseLevel) {
+      return {
+        ok: false,
+        error: `ต้องมี Base LV.${req.minBaseLevel} ขึ้นไป (ปัจจุบัน LV.${player.baseLevel})`,
+      };
+    }
+    if (player.jobLevel < req.minJobLevel) {
+      return {
+        ok: false,
+        error: `ต้องมี Job LV.${req.minJobLevel} ขึ้นไป (ปัจจุบัน Job LV.${player.jobLevel})`,
+      };
+    }
+    if (player.gold < req.goldCost) {
+      return {
+        ok: false,
+        error: `Gold ไม่พอสำหรับค่าธรรมเนียมเปลี่ยนอาชีพ (ต้องการ ${req.goldCost.toLocaleString()} G)`,
+      };
+    }
+
+    player.gold -= req.goldCost;
+    player.job = targetJobId;
+
+    if (targetDef.advanceBonusStats) {
+      for (const statKey of STAT_KEYS) {
+        const bonus = targetDef.advanceBonusStats[statKey] ?? 0;
+        if (bonus > 0) {
+          player.stats[statKey] = clamp(player.stats[statKey] + bonus, 1, MAX_STAT);
+        }
+      }
+    }
+
+    player.statusPoints += 10;
+    player.skillPoints += 5;
+
+    // Auto-place the newly unlocked signature skill into the first empty hotbar slot
+    const alreadyOnBar = player.hotbar.some(
+      (slot) => slot?.kind === 'skill' && slot.skillId === targetDef.signatureSkill,
+    );
+    if (!alreadyOnBar) {
+      const nextSlots: HotbarSlot[] = [...player.hotbar];
+      while (nextSlots.length < HOTBAR_SLOT_COUNT) nextSlots.push(null);
+      const emptyIdx = nextSlots.findIndex((slot) => slot === null);
+      if (emptyIdx >= 0) {
+        nextSlots[emptyIdx] = { kind: 'skill', skillId: targetDef.signatureSkill };
+        const updatedHotbar: Hotbar = [
+          nextSlots[0] ?? null,
+          nextSlots[1] ?? null,
+          nextSlots[2] ?? null,
+          nextSlots[3] ?? null,
+          nextSlots[4] ?? null,
+          nextSlots[5] ?? null,
+          nextSlots[6] ?? null,
+          nextSlots[7] ?? null,
+          nextSlots[8] ?? null,
+        ];
+        player.hotbar = updatedHotbar;
+      }
+    }
+
+    ctx.recomputeDerived(player);
+    player.hp = player.derived.maxHp;
+    player.sp = player.derived.maxSp;
+
+    ctx.callbacks.onLevelUp?.(ctx.mapId, {
+      characterId: player.characterId,
+      kind: 'base',
+      level: player.baseLevel,
+      x: player.x,
+      z: player.z,
+    });
+    ctx.callbacks.onLevelUp?.(ctx.mapId, {
+      characterId: player.characterId,
+      kind: 'job',
+      level: player.jobLevel,
+      x: player.x,
+      z: player.z,
+    });
+
+    ctx.announce(
+      'system',
+      `🌟 ${player.name} เปลี่ยนอาชีพเป็น ${targetDef.name} (${targetDef.nameTh}) สำเร็จ!`,
+      now,
+    );
+
+    ctx.callbacks.onSaveCharacter?.(ctx.toPersistPayload(player), 'job_advance');
     const state = ctx.toSelfState(player);
     ctx.callbacks.onSelfUpdate?.(player.socketId, state);
     return { ok: true, data: state };

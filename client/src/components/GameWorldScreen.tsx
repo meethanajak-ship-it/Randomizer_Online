@@ -51,6 +51,7 @@ import { GmToolsDrawer } from './GmToolsDrawer';
 import { Hotbar, type LocalCastBar } from './Hotbar';
 import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
 import { InventoryPanel } from './InventoryPanel';
+import { JobAdvanceModal } from './JobAdvanceModal';
 import { NpcShopModal } from './NpcShopModal';
 import { PartyPanel } from './PartyPanel';
 import { QuestMiniTracker, QuestPanel } from './QuestPanel';
@@ -182,6 +183,7 @@ export function GameWorldScreen({
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [skillTreeOpen, setSkillTreeOpen] = useState<boolean>(false);
   const [questOpen, setQuestOpen] = useState<boolean>(false);
+  const [jobAdvanceOpen, setJobAdvanceOpen] = useState<boolean>(false);
   const [gmToolsOpen, setGmToolsOpen] = useState<boolean>(false);
   const [partyState, setPartyState] = useState<PartyState | null>(null);
   const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInviteEvent | null>(null);
@@ -779,6 +781,7 @@ export function GameWorldScreen({
         setShopOpen(false);
         setSkillTreeOpen(false);
         setQuestOpen(false);
+        setJobAdvanceOpen(false);
         setStatusModalOpen((prev) => !prev);
         return;
       }
@@ -790,7 +793,20 @@ export function GameWorldScreen({
         setInventoryOpen(false);
         setShopOpen(false);
         setQuestOpen(false);
+        setJobAdvanceOpen(false);
         setSkillTreeOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.code === 'KeyJ') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        setStatusModalOpen(false);
+        setInventoryOpen(false);
+        setShopOpen(false);
+        setSkillTreeOpen(false);
+        setQuestOpen(false);
+        setJobAdvanceOpen((prev) => !prev);
         return;
       }
 
@@ -801,6 +817,7 @@ export function GameWorldScreen({
         setInventoryOpen(false);
         setShopOpen(false);
         setSkillTreeOpen(false);
+        setJobAdvanceOpen(false);
         setQuestOpen((prev) => !prev);
         return;
       }
@@ -812,6 +829,7 @@ export function GameWorldScreen({
         setShopOpen(false);
         setSkillTreeOpen(false);
         setQuestOpen(false);
+        setJobAdvanceOpen(false);
         setInventoryOpen((prev) => !prev);
         return;
       }
@@ -853,12 +871,20 @@ export function GameWorldScreen({
       }
 
       if (event.key === 'Escape') {
-        if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen || questOpen) {
+        if (
+          statusModalOpen ||
+          inventoryOpen ||
+          shopOpen ||
+          skillTreeOpen ||
+          questOpen ||
+          jobAdvanceOpen
+        ) {
           setStatusModalOpen(false);
           setInventoryOpen(false);
           setShopOpen(false);
           setSkillTreeOpen(false);
           setQuestOpen(false);
+          setJobAdvanceOpen(false);
           return;
         }
         setSelectedMonsterId(null);
@@ -867,7 +893,15 @@ export function GameWorldScreen({
         return;
       }
 
-      if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen || questOpen) return;
+      if (
+        statusModalOpen ||
+        inventoryOpen ||
+        shopOpen ||
+        skillTreeOpen ||
+        questOpen ||
+        jobAdvanceOpen
+      )
+        return;
 
       if (event.code === 'KeyE') {
         event.preventDefault();
@@ -933,6 +967,7 @@ export function GameWorldScreen({
     shopOpen,
     skillTreeOpen,
     questOpen,
+    jobAdvanceOpen,
     toggleMute,
   ]);
 
@@ -1178,6 +1213,7 @@ export function GameWorldScreen({
           setInventoryOpen(false);
           setSkillTreeOpen(false);
           setQuestOpen(false);
+          setJobAdvanceOpen(false);
           setStatusModalOpen(true);
         }}
         onOpenSkillTree={() => {
@@ -1186,6 +1222,7 @@ export function GameWorldScreen({
           setInventoryOpen(false);
           setShopOpen(false);
           setQuestOpen(false);
+          setJobAdvanceOpen(false);
           setSkillTreeOpen(true);
         }}
         onOpenQuests={() => {
@@ -1194,13 +1231,24 @@ export function GameWorldScreen({
           setInventoryOpen(false);
           setShopOpen(false);
           setSkillTreeOpen(false);
+          setJobAdvanceOpen(false);
           setQuestOpen(true);
+        }}
+        onOpenJobAdvance={() => {
+          stopKeyboardMovement();
+          setStatusModalOpen(false);
+          setInventoryOpen(false);
+          setShopOpen(false);
+          setSkillTreeOpen(false);
+          setQuestOpen(false);
+          setJobAdvanceOpen(true);
         }}
         onOpenInventory={() => {
           stopKeyboardMovement();
           setStatusModalOpen(false);
           setSkillTreeOpen(false);
           setQuestOpen(false);
+          setJobAdvanceOpen(false);
           setInventoryOpen(true);
         }}
         onToggleGmTools={
@@ -1296,9 +1344,18 @@ export function GameWorldScreen({
         />
       )}
 
+      {jobAdvanceOpen && (
+        <JobAdvanceModal
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setJobAdvanceOpen(false)}
+        />
+      )}
+
       {selfState.isGm && gmToolsOpen && (
         <GmToolsDrawer
           currentMapId={selfState.mapId}
+          currentJob={selfState.job}
           onRunCommand={(cmd) => socket.emit('chat:send', { text: cmd })}
           onClose={() => setGmToolsOpen(false)}
         />

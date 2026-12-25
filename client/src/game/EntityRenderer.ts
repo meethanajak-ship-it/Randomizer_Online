@@ -111,6 +111,7 @@ interface TimedSnapshot {
 interface PlayerVisual {
   readonly id: string;
   job: JobId;
+  renderedJob: JobId;
   name: string;
   baseLevel: number;
   hp: number;
@@ -662,6 +663,7 @@ export class EntityRenderer {
     const visual: PlayerVisual = {
       id: player.id,
       job: player.job,
+      renderedJob: player.job,
       name: player.name,
       baseLevel: player.baseLevel,
       hp: player.hp,
@@ -933,10 +935,14 @@ export class EntityRenderer {
       const nextWeapon = targetPlayer.equippedVisuals?.weapon ?? null;
       const nextArmor = targetPlayer.equippedVisuals?.armor ?? null;
       const nextMaxUpgrade = targetPlayer.equippedVisuals?.maxUpgrade ?? 0;
-      const gearChanged = nextWeapon !== visual.weapon || nextArmor !== visual.armor;
+      const gearChanged =
+        nextWeapon !== visual.weapon ||
+        nextArmor !== visual.armor ||
+        visual.renderedJob !== visual.job;
 
       if (nextFrame !== visual.currentFrame || gearChanged) {
         visual.currentFrame = nextFrame;
+        visual.renderedJob = visual.job;
         visual.weapon = nextWeapon;
         visual.armor = nextArmor;
         const nextTex = this.sprites.getEquippedJobTexture(

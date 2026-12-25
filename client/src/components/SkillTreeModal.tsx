@@ -3,12 +3,12 @@ import {
   HOTBAR_SLOT_COUNT,
   JOBS,
   JOB_SKILLS,
-  JOB_SKILL_TREE,
   MODIFIER_KEYS,
   SKILLS,
   SKILL_TREE_NODES,
   getActiveSkillLevel,
   getSkillNodeLevel,
+  getSkillTreeForJob,
   skillCooldownForLevel,
   skillPowerMultiplierForLevel,
 } from '@game/shared';
@@ -68,7 +68,7 @@ export function SkillTreeModal({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const jobDef = JOBS[selfState.job];
-  const nodeIds = JOB_SKILL_TREE[selfState.job];
+  const nodeIds = getSkillTreeForJob(selfState.job);
   const activeSkills = JOB_SKILLS[selfState.job];
   const masteryLevel = getActiveSkillLevel(selfState.job, selfState.skillLevels);
 

@@ -47,7 +47,7 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
         setFeedback(res.error);
       } else {
         soundEngine.play('levelUp');
-        const gear = QUESTS[questId].jobRewardGear[selfState.job];
+        const gear = QUESTS[questId].jobRewardGear[JOBS[selfState.job].family];
         const gearDef = ITEMS[gear.itemId];
         const plus = gear.upgradeLevel ? `+${gear.upgradeLevel} ` : '';
         setFeedback(
@@ -104,7 +104,7 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
               selfState.questProgress?.[def.prerequisiteQuestId]?.status === 'claimed';
             const locked = status === 'available' && !preDone;
 
-            const classGear = def.jobRewardGear[selfState.job];
+            const classGear = def.jobRewardGear[JOBS[selfState.job].family];
             const classGearDef = ITEMS[classGear.itemId];
             const plusTag = classGear.upgradeLevel ? `+${classGear.upgradeLevel} ` : '';
             const pct = Math.min(100, Math.round((progress / def.targetCount) * 100));
@@ -281,7 +281,7 @@ export function QuestMiniTracker({ selfState, onOpenQuestPanel }: QuestMiniTrack
         <div className="text-[10px] text-slate-300 mt-0.5 truncate">
           {ready
             ? '🎁 สำเร็จแล้ว! คลิกเพื่อรับอุปกรณ์ประจำอาชีพ'
-            : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[selfState.job].itemId].name}`}
+            : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[JOBS[selfState.job].family].itemId].name}`}
         </div>
       </button>
     );
@@ -299,7 +299,7 @@ export function QuestMiniTracker({ selfState, onOpenQuestPanel }: QuestMiniTrack
         📜 เควสใหม่พร้อมรับ! [Q]
       </div>
       <div className="text-[10px] text-slate-300 truncate">
-        {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[selfState.job].itemId].name}
+        {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[JOBS[selfState.job].family].itemId].name}
       </div>
     </button>
   );

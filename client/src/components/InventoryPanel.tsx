@@ -1,4 +1,11 @@
-import { HOTBAR_SLOT_COUNT, ITEMS, MODIFIER_KEYS, mergeModifiers, upgradeBonusForSlot } from '@game/shared';
+import {
+  HOTBAR_SLOT_COUNT,
+  ITEMS,
+  MODIFIER_KEYS,
+  canJobEquip,
+  mergeModifiers,
+  upgradeBonusForSlot,
+} from '@game/shared';
 import type { HotbarSlot, ItemId, ModifierKey, Modifiers, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import type { GameClientSocket } from '../lib/socket';
@@ -101,8 +108,8 @@ export function InventoryPanel({
                 const isEquip = def.effect.type === 'equip';
                 const isConsumable =
                   def.effect.type === 'heal_hp' || def.effect.type === 'heal_sp';
-                const canJobEquip =
-                  def.effect.type === 'equip' && def.effect.jobs.includes(selfState.job);
+                const canEquipForJob =
+                  def.effect.type === 'equip' && canJobEquip(selfState.job, def.effect.jobs);
 
                 return (
                   <div
@@ -169,7 +176,7 @@ export function InventoryPanel({
                           </select>
                           <button
                             type="button"
-                            disabled={!entry.equipped && !canJobEquip}
+                            disabled={!entry.equipped && !canEquipForJob}
                             onClick={() => handleToggleEquip(entry.itemId, entry.equipped)}
                             className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                               entry.equipped
@@ -177,7 +184,7 @@ export function InventoryPanel({
                                 : 'bg-cyan-600 text-white hover:bg-cyan-500'
                             }`}
                           >
-                            {entry.equipped ? 'ถอดออก' : canJobEquip ? 'สวมใส่' : 'ต่างอาชีพ'}
+                            {entry.equipped ? 'ถอดออก' : canEquipForJob ? 'สวมใส่' : 'ต่างอาชีพ'}
                           </button>
                         </div>
                       </div>

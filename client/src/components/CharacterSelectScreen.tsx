@@ -3,12 +3,12 @@ import {
   CHARACTER_NAME_PATTERN,
   GAME_TITLE,
   JOBS,
-  JOB_IDS,
   MAX_CHARACTER_SLOTS,
   SKILLS,
+  STARTER_JOB_IDS,
   STAT_KEYS,
 } from '@game/shared';
-import type { CharacterSummary, CreateCharacterPayload, JobId } from '@game/shared';
+import type { CharacterSummary, CreateCharacterPayload, StarterJobId } from '@game/shared';
 import { PixelAvatar } from './PixelAvatar';
 
 export type SocketStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -69,7 +69,7 @@ export function CharacterSelectScreen({
 }: CharacterSelectScreenProps) {
   const [creatingSlot, setCreatingSlot] = useState<number | null>(null);
   const [newName, setNewName] = useState('');
-  const [newJob, setNewJob] = useState<JobId>('drifter');
+  const [newJob, setNewJob] = useState<StarterJobId>('drifter');
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -183,7 +183,7 @@ export function CharacterSelectScreen({
           <div>
             <h2 className="text-2xl font-extrabold text-white">เลือกตัวละคร</h2>
             <p className="text-sm text-slate-400">
-              สร้างได้สูงสุด {MAX_CHARACTER_SLOTS} ตัวละครต่อบัญชี เลือกอาชีพจาก 4 จักรวาล
+              สร้างได้สูงสุด {MAX_CHARACTER_SLOTS} ตัวละครต่อบัญชี เลือกจาก 6 สายอาชีพเริ่มต้น (เปลี่ยนคลาสได้ 3 ขั้น รวม 18 อาชีพ)
             </p>
           </div>
           {isConnected && (
@@ -335,7 +335,7 @@ export function CharacterSelectScreen({
                   สร้างตัวละครใหม่ (Slot {creatingSlot})
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  ตั้งชื่อและเลือก 1 ใน 4 อาชีพข้ามจักรวาล
+                  ตั้งชื่อและเลือก 1 ใน 6 สายอาชีพเริ่มต้น (เปลี่ยนคลาสได้ถึง Tier 3 สไตล์ RO × MapleStory)
                 </p>
               </div>
               <button
@@ -369,27 +369,36 @@ export function CharacterSelectScreen({
                 )}
               </div>
 
-              {/* 4 Job Cards */}
+              {/* 6 Starter Job Cards */}
               <div>
-                <div className="text-xs font-bold text-slate-300 mb-2">เลือกอาชีพ</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {JOB_IDS.map((jobId) => {
+                <div className="text-xs font-bold text-slate-300 mb-2">
+                  เลือกสายอาชีพเริ่มต้น ({STARTER_JOB_IDS.length} สาย)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {STARTER_JOB_IDS.map((jobId) => {
                     const job = JOBS[jobId];
                     const active = newJob === jobId;
+                    const tier2Id = job.advancesTo[0];
+                    const tier3Id = tier2Id ? JOBS[tier2Id].advancesTo[0] : undefined;
                     return (
                       <button
                         key={jobId}
                         type="button"
                         onClick={() => setNewJob(jobId)}
-                        className={`rounded-xl border p-3 text-center transition cursor-pointer flex flex-col items-center ${
+                        className={`rounded-xl border p-2.5 text-center transition cursor-pointer flex flex-col items-center ${
                           active
                             ? 'border-cyan-400 bg-cyan-500/15 shadow-[0_0_20px_rgba(34,211,238,0.2)]'
                             : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
                         }`}
                       >
-                        <PixelAvatar job={jobId} size={56} />
-                        <div className="mt-2 text-xs font-extrabold text-white">{job.name}</div>
-                        <div className="text-[11px] text-slate-400">{job.nameTh}</div>
+                        <PixelAvatar job={jobId} size={52} />
+                        <div className="mt-1.5 text-xs font-extrabold text-white">{job.name}</div>
+                        <div className="text-[10px] text-slate-400">{job.nameTh}</div>
+                        {tier2Id && tier3Id && (
+                          <div className="mt-1 text-[9px] text-amber-300/90 truncate max-w-full">
+                            → {JOBS[tier2Id].name} → {JOBS[tier3Id].name}
+                          </div>
+                        )}
                       </button>
                     );
                   })}

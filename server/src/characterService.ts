@@ -27,6 +27,7 @@ import {
   isQuestId,
   isSkillId,
   isSkillTreeNodeId,
+  isStarterJobId,
   jobExpToNext,
 } from '@game/shared';
 import type {
@@ -257,8 +258,8 @@ export async function createCharacter(
       error: 'ชื่อตัวละครต้องยาว 3–16 ตัวอักษร (อังกฤษ ไทย ตัวเลข หรือ _ เท่านั้น)',
     };
   }
-  if (!isJobId(job)) {
-    return { ok: false, error: 'อาชีพที่เลือกไม่ถูกต้อง' };
+  if (!isStarterJobId(job)) {
+    return { ok: false, error: 'อาชีพเริ่มต้นที่เลือกไม่ถูกต้อง' };
   }
 
   const validPayload: CreateCharacterPayload = { slot, name, job };
@@ -513,6 +514,7 @@ export async function saveCharacterPosition(
 
 export interface CharacterPersistPayload {
   readonly characterId: string;
+  readonly job: JobId;
   readonly mapId: MapId;
   readonly baseLevel: number;
   readonly jobLevel: number;
@@ -539,6 +541,7 @@ export async function saveCharacterFull(
   data: CharacterPersistPayload,
 ): Promise<void> {
   const coreFields = {
+    job: data.job,
     map_id: data.mapId,
     base_level: data.baseLevel,
     job_level: data.jobLevel,

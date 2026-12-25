@@ -104,7 +104,7 @@ export interface WorldPlayer {
   readonly userId: string;
   readonly socketId: string;
   readonly name: string;
-  readonly job: JobId;
+  job: JobId;
   baseLevel: number;
   jobLevel: number;
   baseExp: number;
@@ -149,6 +149,7 @@ export type SaveReason =
   | 'skill_up'
   | 'hotbar'
   | 'quest'
+  | 'job_advance'
   | 'warp'
   | 'respawn'
   | 'disconnect';

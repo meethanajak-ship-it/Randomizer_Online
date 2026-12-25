@@ -4,6 +4,7 @@
  */
 import {
   ITEMS,
+  JOBS,
   MAX_BASE_LEVEL,
   MAX_JOB_LEVEL,
   MAX_UPGRADE_LEVEL,
@@ -133,7 +134,7 @@ export class QuestService {
     player.gold += def.rewardGold;
 
     // Grant job-specific equipment reward + bonus items
-    const jobGear = def.jobRewardGear[player.job];
+    const jobGear = def.jobRewardGear[JOBS[player.job].family];
     this.grantRewardItem(player, jobGear);
     for (const bonus of def.bonusItems) {
       this.grantRewardItem(player, bonus);

@@ -55,6 +55,7 @@ interface HudOverlayProps {
   readonly onOpenInventory: () => void;
   readonly onOpenSkillTree: () => void;
   readonly onOpenQuests: () => void;
+  readonly onOpenJobAdvance: () => void;
   readonly onToggleGmTools?: () => void;
   readonly onChangeCharacter: () => void;
   readonly onLogout: () => void;
@@ -87,6 +88,7 @@ export function HudOverlay({
   onOpenInventory,
   onOpenSkillTree,
   onOpenQuests,
+  onOpenJobAdvance,
   onToggleGmTools,
   onChangeCharacter,
   onLogout,
@@ -109,6 +111,13 @@ export function HudOverlay({
     (entry) => entry?.status === 'active' && entry.progress > 0,
   );
   const hasNoQuestsStarted = Object.keys(selfState.questProgress ?? {}).length === 0;
+  const nextJobId = job.advancesTo[0] ?? null;
+  const nextJobReq = nextJobId ? JOBS[nextJobId].advanceReq : undefined;
+  const canAdvanceJob =
+    nextJobReq !== undefined &&
+    selfState.baseLevel >= nextJobReq.minBaseLevel &&
+    selfState.jobLevel >= nextJobReq.minJobLevel &&
+    selfState.gold >= nextJobReq.goldCost;
 
   return (
     <>
@@ -221,8 +230,13 @@ export function HudOverlay({
                 {selfState.gold.toLocaleString()} G
               </span>
             </div>
-            <div className="text-[11px] text-cyan-300 truncate">
-              {job.name} • Base LV {selfState.baseLevel} / Job LV {selfState.jobLevel}
+            <div className="text-[11px] text-cyan-300 truncate flex items-center gap-1">
+              <span className="rounded bg-cyan-500/20 border border-cyan-400/40 px-1 text-[9px] font-black text-cyan-200 shrink-0">
+                C{job.tier}
+              </span>
+              <span className="truncate">
+                {job.name} • LV {selfState.baseLevel}/{selfState.jobLevel}
+              </span>
             </div>
             {selfState.chaosAffix ? (
               <div
@@ -324,6 +338,26 @@ export function HudOverlay({
             กระเป๋า
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenJobAdvance}
+          className={`mt-1.5 w-full rounded-xl border py-1.5 text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+            canAdvanceJob
+              ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-fuchsia-500/35 to-cyan-500/35 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)] animate-pulse'
+              : nextJobId === null
+                ? 'border-amber-500/40 bg-amber-950/25 text-amber-300/90 hover:bg-amber-950/40'
+                : 'border-slate-700/80 bg-slate-900/75 text-slate-300 hover:border-amber-400/60 hover:text-amber-200'
+          }`}
+        >
+          <span>
+            {canAdvanceJob
+              ? `✨ พร้อมเปลี่ยนอาชีพเป็น ${nextJobId ? JOBS[nextJobId].name : ''}! [J]`
+              : nextJobId === null
+                ? `👑 คลาสสูงสุด C3 (${job.name}) [J]`
+                : `⚔️ เปลี่ยนอาชีพ [J] (LV.${nextJobReq?.minBaseLevel ?? 15} / Job ${nextJobReq?.minJobLevel ?? 10})`}
+          </span>
+        </button>
       </aside>
 
       {/* Top-Right Map Info, Audio, Day/Night & Actions */}

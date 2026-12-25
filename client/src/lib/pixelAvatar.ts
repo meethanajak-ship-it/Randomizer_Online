@@ -1,15 +1,15 @@
 /**
- * Procedural HTML5 Canvas pixel-art renderer for the 4 playable jobs.
+ * procedural HTML5 Canvas pixel-art renderer for all 18 playable jobs (6 families x 3 tiers).
  * Colors come directly from JOBS[job].palette in @game/shared.
- * Designed to be reused as HD-2D billboard textures in Phase 2.
+ * Tier 2 adds silver crest & trim; Tier 3 adds a golden crown & radiant wing-cape highlights.
  */
 import { JOBS } from '@game/shared';
-import type { JobId } from '@game/shared';
+import type { JobId, JobTier, StarterJobId } from '@game/shared';
 
 // 16x16 pixel grids using palette codes:
 // '.' transparent | 'O' dark outline | 'P' primary | 'S' secondary | 'A' accent
 // 'K' skin | 'W' highlight white | 'D' shadow
-const JOB_GRIDS: Readonly<Record<JobId, readonly string[]>> = {
+const FAMILY_GRIDS: Readonly<Record<StarterJobId, readonly string[]>> = {
   drifter: [
     '.....OOOOOO.....',
     '....OPPPPPPO....',
@@ -82,17 +82,84 @@ const JOB_GRIDS: Readonly<Record<JobId, readonly string[]>> = {
     '....OOO.OOO.....',
     '................',
   ],
+  assassin: [
+    '....OOOOOOOO....',
+    '...OSSSSSSSSO...',
+    '..OSSPPPPPPSSO..',
+    '..OSOKKKKKKOSO..',
+    '..OSOAOKKOAOSO..',
+    '...OOSAAAASOO...',
+    '..OOOPPPPPPOOO..',
+    '.OPPPAAAAAAPPPO.',
+    '.OP.OPPPPPPO.PO.',
+    '.A..OSSSSSSO..A.',
+    'A...OPPPPPPO...A',
+    '....OSO..OSO....',
+    '...OSSO..OSSO...',
+    '...OPO....OPO...',
+    '...OOO....OOO...',
+    '................',
+  ],
+  acolyte: [
+    '....OAAAAAAO....',
+    '...OA......AO...',
+    '....OOOOOOOO....',
+    '...OPPPPPPPPO...',
+    '...OPKKKKKKPO...',
+    '...OPKOKKOKPO...',
+    '...OOPPPPPPOO...',
+    '..OPPPWAAWPPPO..',
+    '..OPPPWAAWPPPO..',
+    '..OP.PPWWPP.PO..',
+    '..O..PPWWPP..O..',
+    '....OPPPPPPO....',
+    '....OPOAAOPO....',
+    '....OSS..SSO....',
+    '....OOO..OOO....',
+    '................',
+  ],
 };
 
 export const PIXEL_GRID_SIZE = 16;
+
+function drawTierOverlay(
+  ctx: CanvasRenderingContext2D,
+  tier: JobTier,
+  accent: string,
+  pixelScale: number,
+): void {
+  const px = (x: number, y: number, w: number, h: number, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x * pixelScale, y * pixelScale, w * pixelScale, h * pixelScale);
+  };
+
+  if (tier === 2) {
+    // Tier 2: Silver-cyan shoulder crest + glowing mantle accents
+    px(2, 6, 2, 1, '#e2e8f0');
+    px(12, 6, 2, 1, '#e2e8f0');
+    px(6, 0, 4, 1, accent);
+    px(7, 0, 2, 1, '#ffffff');
+  } else if (tier === 3) {
+    // Tier 3: Royal golden crown + radiant wing/cape energy
+    px(5, 0, 1, 2, '#fde047');
+    px(7, 0, 2, 2, '#fde047');
+    px(10, 0, 1, 2, '#fde047');
+    px(5, 1, 6, 1, '#f59e0b');
+    px(0, 6, 2, 4, accent);
+    px(14, 6, 2, 4, accent);
+    px(1, 5, 1, 2, '#ffffff');
+    px(14, 5, 1, 2, '#ffffff');
+  }
+}
 
 export function drawJobPixelArt(
   ctx: CanvasRenderingContext2D,
   job: JobId,
   pixelScale = 4,
 ): void {
-  const palette = JOBS[job].palette;
-  const grid = JOB_GRIDS[job];
+  const jobDef = JOBS[job];
+  const palette = jobDef.palette;
+  const grid = FAMILY_GRIDS[jobDef.family];
   const colorMap: Readonly<Record<string, string>> = {
     O: '#11131d',
     P: palette.primary,
@@ -118,6 +185,8 @@ export function drawJobPixelArt(
       ctx.fillRect(x * pixelScale, y * pixelScale, pixelScale, pixelScale);
     }
   }
+
+  drawTierOverlay(ctx, jobDef.tier, palette.accent, pixelScale);
 }
 
 export function createJobCanvas(job: JobId, pixelScale = 4): HTMLCanvasElement {

@@ -14,6 +14,7 @@ import type {
   FieldState,
   HotbarSlot,
   ItemId,
+  JobId,
   MapId,
   MonsterId,
   MoveDirIntent,
@@ -312,6 +313,16 @@ export class WorldManager {
     const loop = this.getPlayerLoop(characterId);
     if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
     return loop.upgradeSkillNode(characterId, nodeId);
+  }
+
+  advanceJob(
+    characterId: string,
+    targetJob: JobId,
+    now: number = Date.now(),
+  ): AckResult<SelfState> {
+    const loop = this.getPlayerLoop(characterId);
+    if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return loop.advanceJob(characterId, targetJob, now);
   }
 
   setHotbarSlot(

@@ -30,7 +30,11 @@ create table if not exists public.characters (
   user_id        uuid not null references auth.users (id) on delete cascade,
   slot           smallint not null check (slot between 1 and 3),
   name           text not null,
-  job            text not null check (job in ('drifter', 'samurai', 'cybermage', 'gunner')),
+  job            text not null constraint characters_job_check check (job in (
+                   'drifter', 'samurai', 'cybermage', 'gunner', 'assassin', 'acolyte',
+                   'super_novice', 'rune_knight', 'arch_wizard', 'sniper', 'assassin_cross', 'high_priest',
+                   'hyper_novice', 'dragon_knight', 'warlock', 'windhawk', 'guillotine_cross', 'arch_bishop'
+                 )),
 
   base_level     smallint not null default 1 check (base_level between 1 and 99),
   job_level      smallint not null default 1 check (job_level between 1 and 50),
@@ -92,7 +96,8 @@ create table if not exists public.inventories (
                    'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
                    'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
                    'samurai_armor', 'cyber_cloak', 'chaos_dice',
-                   'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger'
+                   'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger',
+                   'shadow_katar', 'holy_mace'
                  )),
   quantity       integer  not null check (quantity > 0 and quantity <= 999),
   equipped       boolean  not null default false,
@@ -111,7 +116,8 @@ alter table public.inventories add constraint inventories_item_id_check check (i
   'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
   'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
   'samurai_armor', 'cyber_cloak', 'chaos_dice',
-  'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger'
+  'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger',
+  'shadow_katar', 'holy_mace'
 ));
 
 create index if not exists inventories_character_id_idx on public.inventories (character_id);
@@ -126,6 +132,12 @@ alter table public.characters
   add column if not exists skill_levels jsonb not null default '{}'::jsonb check (jsonb_typeof(skill_levels) = 'object');
 alter table public.characters
   add column if not exists quest_progress jsonb not null default '{}'::jsonb check (jsonb_typeof(quest_progress) = 'object');
+alter table public.characters drop constraint if exists characters_job_check;
+alter table public.characters add constraint characters_job_check check (job in (
+  'drifter', 'samurai', 'cybermage', 'gunner', 'assassin', 'acolyte',
+  'super_novice', 'rune_knight', 'arch_wizard', 'sniper', 'assassin_cross', 'high_priest',
+  'hyper_novice', 'dragon_knight', 'warlock', 'windhawk', 'guillotine_cross', 'arch_bishop'
+));
 
 -- -----------------------------------------------------------------------------
 -- account_roles (Phase 8: GM permissions & ban enforcement)

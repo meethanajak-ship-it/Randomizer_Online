@@ -17,12 +17,12 @@ import {
   MONSTERS,
   MUTATIONS,
   PICKUP_RANGE,
-  SKILLS,
   TICK_MS,
   WARP_COOLDOWN_MS,
   WARP_PORTALS,
   WARP_PORTAL_IDS,
   baseExpToNext,
+  canJobUseSkill,
   clamp,
   computeDerivedStats,
   distance2D,
@@ -42,6 +42,7 @@ import type {
   Hotbar,
   HotbarSlot,
   ItemId,
+  JobId,
   MapId,
   MonsterId,
   MonsterSnapshot,
@@ -278,6 +279,7 @@ export class GameLoop {
   toPersistPayload(player: WorldPlayer): CharacterPersistPayload {
     return {
       characterId: player.characterId,
+      job: player.job,
       mapId: this.mapId,
       baseLevel: player.baseLevel,
       jobLevel: player.jobLevel,
@@ -561,6 +563,16 @@ export class GameLoop {
     return this.chaosDiceService.upgradeSkillNode(this.ctx, player, nodeId);
   }
 
+  advanceJob(
+    characterId: string,
+    targetJob: JobId,
+    now: number = Date.now(),
+  ): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.chaosDiceService.advanceJob(this.ctx, player, targetJob, now);
+  }
+
   setHotbarSlot(
     characterId: string,
     slotIndex: number,
@@ -574,8 +586,7 @@ export class GameLoop {
 
     if (slot !== null) {
       if (slot.kind === 'skill') {
-        const skillDef = SKILLS[slot.skillId];
-        if (skillDef.job !== player.job) {
+        if (!canJobUseSkill(player.job, slot.skillId)) {
           return { ok: false, error: 'ไม่สามารถใส่สกิลของอาชีพอื่นลงช่องคีย์ลัดได้' };
         }
       } else {

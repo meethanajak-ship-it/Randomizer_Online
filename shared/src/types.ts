@@ -10,33 +10,87 @@
 // Literal ID registries (runtime arrays + derived union types)
 // ---------------------------------------------------------------------------
 
-export const JOB_IDS = ['drifter', 'samurai', 'cybermage', 'gunner'] as const;
+export const STARTER_JOB_IDS = [
+  'drifter',
+  'samurai',
+  'cybermage',
+  'gunner',
+  'assassin',
+  'acolyte',
+] as const;
+export type StarterJobId = (typeof STARTER_JOB_IDS)[number];
+
+export const JOB_IDS = [
+  // Tier 1 (Starter classes)
+  'drifter',
+  'samurai',
+  'cybermage',
+  'gunner',
+  'assassin',
+  'acolyte',
+  // Tier 2 (Base LV >= 15 & Job LV >= 10)
+  'super_novice',
+  'rune_knight',
+  'arch_wizard',
+  'sniper',
+  'assassin_cross',
+  'high_priest',
+  // Tier 3 (Base LV >= 40 & Job LV >= 25)
+  'hyper_novice',
+  'dragon_knight',
+  'warlock',
+  'windhawk',
+  'guillotine_cross',
+  'arch_bishop',
+] as const;
 export type JobId = (typeof JOB_IDS)[number];
 
 export const MONSTER_IDS = ['pixel_slime', 'mecha_wolf', 'oni_overlord'] as const;
 export type MonsterId = (typeof MONSTER_IDS)[number];
 
 export const SKILL_IDS = [
-  // samurai
+  // samurai line
   'iaido_slash',
   'sakura_whirl',
   'dragon_fang',
   'bushido_guard',
-  // cybermage
+  'crimson_drive',
+  'dragon_breath',
+  // cybermage line
   'plasma_bolt',
   'nova_pulse',
   'glitch_chain',
   'data_barrier',
-  // gunner
+  'meteor_storm',
+  'astral_collapse',
+  // gunner line
   'rapid_shot',
   'rail_snipe',
   'plasma_grenade',
   'stim_pack',
-  // drifter
+  'arrow_storm',
+  'orbital_barrage',
+  // drifter line
   'nano_heal',
   'rift_strike',
   'chaos_wave',
   'multiverse_burst',
+  'chaos_meteor',
+  'reality_break',
+  // assassin line
+  'double_stab',
+  'shadow_shuriken',
+  'venom_burst',
+  'shadow_step',
+  'sonic_blow',
+  'cross_impact',
+  // acolyte line
+  'holy_light',
+  'divine_heal',
+  'magnus_wave',
+  'blessing_surge',
+  'sanctuary_pulse',
+  'judex_nova',
 ] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
 
@@ -56,6 +110,8 @@ export const ITEM_IDS = [
   'apprentice_wand',
   'arcade_pistol',
   'rift_dagger',
+  'shadow_katar',
+  'holy_mace',
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -136,6 +192,14 @@ export const SKILL_TREE_NODE_IDS = [
   'drifter_heal_mastery',
   'drifter_rift_adaptability',
   'drifter_nomad_fortune',
+  // assassin
+  'assassin_shadow_mastery',
+  'assassin_lethal_edge',
+  'assassin_phantom_step',
+  // acolyte
+  'acolyte_divine_mastery',
+  'acolyte_holy_wisdom',
+  'acolyte_sacred_aegis',
 ] as const;
 export type SkillTreeNodeId = (typeof SKILL_TREE_NODE_IDS)[number];
 export type SkillLevels = Partial<Record<SkillTreeNodeId, number>>;
@@ -285,11 +349,27 @@ export type Hotbar = readonly [
   HotbarSlot,
 ];
 
+export type JobTier = 1 | 2 | 3;
+
+export interface JobAdvanceRequirement {
+  readonly minBaseLevel: number;
+  readonly minJobLevel: number;
+  readonly goldCost: number;
+}
+
 export interface JobDef {
   id: JobId;
   name: string;
   nameTh: string;
   theme: string;
+  tier: JobTier;
+  family: StarterJobId;
+  /** Jobs this class can advance into once requirements are met. */
+  advancesTo: readonly JobId[];
+  /** Requirements to advance INTO this job (undefined for Tier 1 starter jobs). */
+  advanceReq?: JobAdvanceRequirement;
+  /** Permanent bonus stats granted when advancing into this job. */
+  advanceBonusStats?: Partial<Stats>;
   baseStats: Stats;
   baseAspd: number;
   hpFactor: number;
@@ -404,8 +484,8 @@ export interface QuestDef {
   readonly rewardGold: number;
   readonly rewardBaseExp: number;
   readonly rewardJobExp: number;
-  /** Class-specific starter/progression equipment reward by job. */
-  readonly jobRewardGear: Readonly<Record<JobId, QuestRewardItem>>;
+  /** Class-specific starter/progression equipment reward by starter job family. */
+  readonly jobRewardGear: Readonly<Record<StarterJobId, QuestRewardItem>>;
   readonly bonusItems: readonly QuestRewardItem[];
 }
 
@@ -839,6 +919,7 @@ export interface ClientToServerEvents {
   'hotbar:set': (payload: { slotIndex: number; slot: HotbarSlot }, ack: Ack<SelfState>) => void;
   'quest:accept': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;
   'quest:claim': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;
+  'job:advance': (payload: { targetJob: JobId }, ack: Ack<SelfState>) => void;
   'chat:send': (payload: { text: string }) => void;
   'player:respawn': () => void;
 }
@@ -876,6 +957,8 @@ function includes<T extends string>(list: readonly T[], value: unknown): value i
   return typeof value === 'string' && (list as readonly string[]).includes(value);
 }
 
+export const isStarterJobId = (value: unknown): value is StarterJobId =>
+  includes(STARTER_JOB_IDS, value);
 export const isJobId = (value: unknown): value is JobId => includes(JOB_IDS, value);
 export const isMonsterId = (value: unknown): value is MonsterId => includes(MONSTER_IDS, value);
 export const isSkillId = (value: unknown): value is SkillId => includes(SKILL_IDS, value);

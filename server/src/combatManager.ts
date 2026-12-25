@@ -16,6 +16,7 @@ import {
   calcHealAmount,
   calcMagicDamage,
   calcPhysicalDamage,
+  canJobUseSkill,
   computeCastTimeMs,
   distance2D,
   getActiveSkillLevel,
@@ -196,7 +197,7 @@ export class CombatManager {
     if (player.state === 'dead') return false;
 
     const skill = SKILLS[skillId];
-    if (skill.job !== player.job) {
+    if (!canJobUseSkill(player.job, skillId)) {
       ctx.callbacks.onNotice?.(player.socketId, 'invalid_intent', 'อาชีพของคุณไม่สามารถใช้สกิลนี้ได้');
       return false;
     }

@@ -9,6 +9,11 @@
 import * as THREE from 'three';
 import { FIELD_EVENTS, MAPS, WARP_PORTALS, WARP_PORTAL_IDS } from '@game/shared';
 import type { FieldEventId, MapId } from '@game/shared';
+import {
+  buildDemonAbyssScene,
+  buildRetroArcadeScene,
+  buildSciFiCitadelScene,
+} from './RealmScenes';
 
 export type DayNightMode = 'day' | 'night';
 
@@ -1904,6 +1909,15 @@ export function buildMapScene(scene: THREE.Scene, mapId: MapId): RiftNexusEnviro
   }
   if (mapId === 'cyber_shrine_02') {
     return buildCyberShrineScene(scene);
+  }
+  if (mapId === 'scifi_citadel_03') {
+    return buildSciFiCitadelScene(scene);
+  }
+  if (mapId === 'demon_abyss_04') {
+    return buildDemonAbyssScene(scene);
+  }
+  if (mapId === 'retro_arcade_05') {
+    return buildRetroArcadeScene(scene);
   }
   return buildRiftNexusScene(scene);
 }

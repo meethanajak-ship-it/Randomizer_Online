@@ -6,8 +6,16 @@
  * NearestFilter, generateMipmaps=false, SRGBColorSpace.
  */
 import * as THREE from 'three';
-import { JOBS, JOB_IDS, MONSTERS, MONSTER_IDS, NPCS, NPC_IDS } from '@game/shared';
-import type { ItemId, JobId, JobTier, MonsterId, NpcId, StarterJobId } from '@game/shared';
+import { JOBS, JOB_IDS, MONSTERS, NPCS, NPC_IDS } from '@game/shared';
+import type {
+  ItemId,
+  JobId,
+  JobTier,
+  MonsterId,
+  MonsterSpriteArchetype,
+  NpcId,
+  StarterJobId,
+} from '@game/shared';
 
 export type JobSpriteFrame = 'idle' | 'walkA' | 'walkB';
 export type MonsterSpriteFrame = 'idle' | 'move';
@@ -171,10 +179,10 @@ function drawTierOverlay(
   }
 }
 
-const MONSTER_GRIDS: Readonly<
-  Record<MonsterId, Readonly<Record<MonsterSpriteFrame, readonly string[]>>>
+const MONSTER_ARCHETYPE_GRIDS: Readonly<
+  Record<MonsterSpriteArchetype, Readonly<Record<MonsterSpriteFrame, readonly string[]>>>
 > = {
-  pixel_slime: {
+  slime: {
     idle: [
       '................',
       '................',
@@ -212,7 +220,7 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  goblin_mage: {
+  goblin: {
     idle: [
       '......OOOO......',
       '.....OSSSSO.....',
@@ -250,45 +258,7 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  neon_drone: {
-    idle: [
-      '................',
-      '....OOOOOOOO....',
-      '..OOPPPPPPPPOO..',
-      '.OPPPSSSSSSPPPO.',
-      'OPPPSSAAAASSPPPO',
-      'OPPSSAAWWAAASPPO',
-      'OPPPSSAAAASSPPPO',
-      '.OPPPSSSSSSPPPO.',
-      '..OOPPPPPPPPOO..',
-      '.OAAO..OO..OAAO.',
-      '..OO...AA...OO..',
-      '.......AA.......',
-      '................',
-      '................',
-      '................',
-      '................',
-    ],
-    move: [
-      '....OOOOOOOO....',
-      '..OOPPPPPPPPOO..',
-      '.OPPPSSSSSSPPPO.',
-      'OPPPSSAAAASSPPPO',
-      'OPPSSAAWWAAASPPO',
-      'OPPPSSAAAASSPPPO',
-      '.OPPPSSSSSSPPPO.',
-      '..OOPPPPPPPPOO..',
-      '.OAAO..OO..OAAO.',
-      '..AA...AA...AA..',
-      '................',
-      '................',
-      '................',
-      '................',
-      '................',
-      '................',
-    ],
-  },
-  mecha_wolf: {
+  wolf: {
     idle: [
       '................',
       '...........OO...',
@@ -326,132 +296,94 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  ronin_ghost: {
+  fairy: {
     idle: [
-      '....OOOOOOOO....',
-      '..OOAAAAAAAOO...',
-      '.OAAAAAAAAAAAAO.',
-      '..OOSSSSSSSSOO..',
-      '....OSWSSWSO....',
-      '....OSSSSSSO..W.',
-      '...OOPPPPPPOO.W.',
-      '..OPPPPAAPPPPOAW',
-      '..OPPPPPPPPPPOAO',
-      '..OP.PPPPP.PO.O.',
-      '..O..SSSSS..O...',
-      '....OSSSSSO.....',
-      '...OSS...SSO....',
-      '...O.O...O.O....',
+      '................',
+      '..OO........OO..',
+      '.OAAO.OOOO.OAAO.',
+      'OAAAOOPPPPOOAAAO',
+      '.OAAOPAWWAPOOAA.',
+      '..OOOPPPPPPOOO..',
+      '....OOPPPPOO....',
+      '...OPPAWWAPPO...',
+      '...OPPPPPPPPO...',
+      '....OSSSSSSO....',
+      '.....OSSSSO.....',
+      '......OAAO......',
+      '.......OO.......',
+      '................',
       '................',
       '................',
     ],
     move: [
-      '.....OOOOOOOO...',
-      '...OOAAAAAAAOO..',
-      '..OAAAAAAAAAAAAO',
-      '...OOSSSSSSSSOO.',
-      '.....OSWSSWSO.W.',
-      '.....OSSSSSSOW..',
-      '....OOPPPPPPOAW.',
-      '...OPPPPAAPPPPO.',
-      '...OPPPPPPPPPPO.',
-      '...OP.PPPPP.PO..',
-      '.....OSSSSSSO...',
-      '....OSS..SSSO...',
-      '...OS......SO...',
+      '..OO........OO..',
+      '.OAAO.OOOO.OAAO.',
+      'OAAAOOPPPPOOAAAO',
+      '.OAAOPAWWAPOOAA.',
+      '..OOOPPPPPPOOO..',
+      '....OOPPPPOO....',
+      '...OPPAWWAPPO...',
+      '...OPPPPPPPPO...',
+      '....OSSSSSSO....',
+      '.....OSSSSO.....',
+      '......OAAO......',
+      '.......OO.......',
+      '................',
       '................',
       '................',
       '................',
     ],
   },
-  glitch_mimic: {
+  skeleton: {
     idle: [
+      '.....OOOOOO.....',
+      '....OPPPPPPO....',
+      '...OPOAPPAOPO...',
+      '...OPPPPPPPPO...',
+      '....OPOWWOPO....',
+      '.....OOOOOO.....',
+      '...OOPPPPPPOO.W.',
+      '..OP.PSSSSP.POW.',
+      '..O..PPPPPP..OA.',
+      '.....O.PP.O..O..',
+      '....OPOOOOOPO...',
+      '....OP....PO....',
+      '....OP....PO....',
+      '....OO....OO....',
       '................',
       '................',
-      '...OOOOOOOOOO...',
-      '..OPPPPPPPPPPO..',
-      '.OPPAAAAAAAAPPO.',
-      '.OPOOOOOOOOOOPO.',
-      '.OPOWOWWWOWOWPO.',
-      '.OPOAAOOOOAAOPO.',
-      '.OPOWWWWWWWWOPO.',
-      '.OPOOOOOOOOOOPO.',
-      '.OPPPPPPPPPPPPO.',
-      '.OPSSAAAAAASSPO.',
-      '..OSSSSSSSSSSO..',
+    ],
+    move: [
+      '.....OOOOOO.....',
+      '....OPPPPPPO....',
+      '...OPOAPPAOPO...',
+      '...OPPPPPPPPO...',
+      '....OPOWWOPO..W.',
+      '.....OOOOOO..OW.',
+      '...OOPPPPPPOOAW.',
+      '..OP.PSSSSP.PO..',
+      '.....PPPPPP.....',
+      '.....O.PP.O.....',
+      '....OPOOOOOPO...',
+      '...OP......PO...',
       '...OO......OO...',
       '................',
       '................',
-    ],
-    move: [
-      '................',
-      '...OOOOOOOOOO...',
-      '..OPPPPPPPPPPO..',
-      '.OPPAAAAAAAAPPO.',
-      '.OPOOOOOOOOOOPO.',
-      '.OPOWWWOWWWOWPO.',
-      '.OPOAAOOOOAAOPO.',
-      '.OPOWWWWWWWWOPO.',
-      '.OPOOOOOOOOOOPO.',
-      '.OPPPPPPPPPPPPO.',
-      '.OPSSAAAAAASSPO.',
-      '..OSSSSSSSSSSO..',
-      '..OO........OO..',
-      '................',
-      '................',
       '................',
     ],
   },
-  oni_overlord: {
+  knight: {
     idle: [
-      '..O..........O..',
-      '.OAO..OOOO..OAO.',
-      '..OAOOPPPPOOAO..',
-      '...OOPPPPPPOO...',
-      '..OPPOAOOAOPPO..',
-      '..OPPPWWWWPPPO..',
-      '..OOPPPPPPPPOO.A',
-      '.OPPPSSSSSSPPPOA',
-      '.OPPPSSAASSPPPAA',
-      '.OP..SSSSSS.POOA',
-      '.O..OSSSSSSO..O.',
-      '....OPOOOOOPO...',
-      '...OPSO..OSPO...',
-      '...OSSO..OSSO...',
-      '...OOOO..OOOO...',
-      '................',
-    ],
-    move: [
-      '..O..........O.A',
-      '.OAO..OOOO..OAOA',
-      '..OAOOPPPPOOAOAA',
-      '...OOPPPPPPOO.OA',
-      '..OPPOAOOAOPPO.O',
-      '..OPPPWWWWPPPO..',
-      '..OOPPPPPPPPOO..',
+      '.....OOOOOO.....',
+      '....OAAAAAOO....',
+      '...OPPPPPPPPO...',
+      '...OPOAAAAOPO...',
+      '....OSSSSSSO....',
+      '..OOOPPPPPPOOO..',
       '.OPPPSSSSSSPPPO.',
       '.OPPPSSAASSPPPO.',
-      '.OP..SSSSSS..PO.',
-      '.O..OSSSSSSO..O.',
-      '...OPO.OO.OPO...',
-      '..OPSO....OSPO..',
-      '..OOOO....OOOO..',
-      '................',
-      '................',
-    ],
-  },
-  cyber_valkyrie: {
-    idle: [
-      'A...O.OOOO.O...A',
-      'AA.OAAWWWWAAO.AA',
-      '.AAO.OPPPPO.OAA.',
-      '..AA.OPWWPO.AA..',
-      '.AAOOPPPPPPOOAA.',
-      'AAOPPPAAAAPPPOAA',
-      'A.OPPPSSSSPPPO.A',
-      '..OP.PPSSPP.PO.W',
-      '..O..PSSSSP..O.W',
-      '.....OPPPPO...AW',
+      '.OP.OPPPPPPO.POW',
+      '.O..OSSSSSSO..AW',
       '....OPO..OPO..A.',
       '....OSO..OSO....',
       '....OSO..OSO....',
@@ -460,16 +392,16 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
     move: [
-      'AA..O.OOOO.O..AA',
-      '.AAOAAWWWWAAOAA.',
-      '..AA.OPPPPO.AA..',
-      '.AA..OPWWPO..AA.',
-      'AA.OOPPPPPPOO.AA',
-      'A.OPPPAAAAPPPO.A',
-      '..OPPPSSSSPPPO.W',
-      '..OP.PPSSPP.POAW',
-      '.....PSSSSP...A.',
-      '....OPPPPPPO....',
+      '.....OOOOOO.....',
+      '....OAAAAAOO....',
+      '...OPPPPPPPPO...',
+      '...OPOAAAAOPO...',
+      '....OSSSSSSO..W.',
+      '..OOOPPPPPPOOW..',
+      '.OPPPSSSSSSPPPA.',
+      '.OPPPSSAASSPPPO.',
+      '.OP.OPPPPPPO.PO.',
+      '....OSSSSSSO....',
       '...OPO....OPO...',
       '...OSO....OSO...',
       '...OOO....OOO...',
@@ -478,7 +410,7 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  star_golem: {
+  golem: {
     idle: [
       '....OOOOOOOO....',
       '...OPPPPPPPPO...',
@@ -516,7 +448,7 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  elder_dragon: {
+  dragon: {
     idle: [
       'O..O..OOOO..O..O',
       'OA.O.OPPPPO.O.AO',
@@ -554,7 +486,197 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  shogun_mecha: {
+  samurai: {
+    idle: [
+      '...O........O...',
+      '..OAO.OOOO.OAO..',
+      '...OAOSSSSOAO...',
+      '....OSSSSSSO....',
+      '....OSAWWASO....',
+      '....OSSSSSSO..W.',
+      '...OOPPPPPPOO.W.',
+      '..OPPPPAAPPPPOAW',
+      '..OPPPPPPPPPPOAO',
+      '..OSPPPPPPPSO.O.',
+      '..O.OSSSSSSO....',
+      '....OPO..OPO....',
+      '....OSO..OSO....',
+      '....OOO..OOO....',
+      '................',
+      '................',
+    ],
+    move: [
+      '...O........O...',
+      '..OAO.OOOO.OAO..',
+      '...OAOSSSSOAO...',
+      '....OSSSSSSO..W.',
+      '....OSAWWASO.OW.',
+      '....OSSSSSSO.AW.',
+      '...OOPPPPPPOOA..',
+      '..OPPPPAAPPPPO..',
+      '..OPPPPPPPPPPO..',
+      '....OSSSSSSO....',
+      '...OPO....OPO...',
+      '...OSO....OSO...',
+      '...OOO....OOO...',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  yokai: {
+    idle: [
+      '.....OOOOOO.....',
+      '...OOPPPPPPOO...',
+      '..OPPPAAAAPPPO..',
+      '..OPPAWWWWAPPO..',
+      '..OPPAWOOAWPPO..',
+      '..OPPPWWWWPPPO..',
+      '..OPPPPPPPPPPO..',
+      '...OPPSOOSSPO...',
+      '...OPSSSSSSPO...',
+      '....OPPPPPPO....',
+      '...OP.OP.PO.O...',
+      '...O..O..O......',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+    move: [
+      '...OOPPPPPPOO...',
+      '..OPPPAAAAPPPO..',
+      '..OPPAWWWWAPPO..',
+      '..OPPAWOOAWPPO..',
+      '..OPPPWWWWPPPO..',
+      '..OPPPPPPPPPPO..',
+      '...OPPSOOSSPO...',
+      '...OPSSSSSSPO...',
+      '....OPPPPPPO....',
+      '..O..OP.PO..O...',
+      '.....O...O......',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  tengu: {
+    idle: [
+      '....OOOOOOOO....',
+      '..OOAAAAAAAOO...',
+      '.OAAAAAAAAAAAAO.',
+      '..OOSSSSSSSSOO..',
+      '....OSWSSWSO....',
+      '....OSSSSSSO..W.',
+      '...OOPPPPPPOO.W.',
+      '..OPPPPAAPPPPOAW',
+      '..OPPPPPPPPPPOAO',
+      '..OP.PPPPP.PO.O.',
+      '..O..SSSSS..O...',
+      '....OSSSSSO.....',
+      '...OSS...SSO....',
+      '...O.O...O.O....',
+      '................',
+      '................',
+    ],
+    move: [
+      '.....OOOOOOOO...',
+      '...OOAAAAAAAOO..',
+      '..OAAAAAAAAAAAAO',
+      '...OOSSSSSSSSOO.',
+      '.....OSWSSWSO.W.',
+      '.....OSSSSSSOW..',
+      '....OOPPPPPPOAW.',
+      '...OPPPPAAPPPPO.',
+      '...OPPPPPPPPPPO.',
+      '...OP.PPPPP.PO..',
+      '.....OSSSSSSO...',
+      '....OSS..SSSO...',
+      '...OS......SO...',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  oni: {
+    idle: [
+      '..O..........O..',
+      '.OAO..OOOO..OAO.',
+      '..OAOOPPPPOOAO..',
+      '...OOPPPPPPOO...',
+      '..OPPOAOOAOPPO..',
+      '..OPPPWWWWPPPO..',
+      '..OOPPPPPPPPOO.A',
+      '.OPPPSSSSSSPPPOA',
+      '.OPPPSSAASSPPPAA',
+      '.OP..SSSSSS.POOA',
+      '.O..OSSSSSSO..O.',
+      '....OPOOOOOPO...',
+      '...OPSO..OSPO...',
+      '...OSSO..OSSO...',
+      '...OOOO..OOOO...',
+      '................',
+    ],
+    move: [
+      '..O..........O.A',
+      '.OAO..OOOO..OAOA',
+      '..OAOOPPPPOOAOAA',
+      '...OOPPPPPPOO.OA',
+      '..OPPOAOOAOPPO.O',
+      '..OPPPWWWWPPPO..',
+      '..OOPPPPPPPPOO..',
+      '.OPPPSSSSSSPPPO.',
+      '.OPPPSSAASSPPPO.',
+      '.OP..SSSSSS..PO.',
+      '.O..OSSSSSSO..O.',
+      '...OPO.OO.OPO...',
+      '..OPSO....OSPO..',
+      '..OOOO....OOOO..',
+      '................',
+      '................',
+    ],
+  },
+  drone: {
+    idle: [
+      '................',
+      '....OOOOOOOO....',
+      '..OOPPPPPPPPOO..',
+      '.OPPPSSSSSSPPPO.',
+      'OPPPSSAAAASSPPPO',
+      'OPPSSAAWWAAASPPO',
+      'OPPPSSAAAASSPPPO',
+      '.OPPPSSSSSSPPPO.',
+      '..OOPPPPPPPPOO..',
+      '.OAAO..OO..OAAO.',
+      '..OO...AA...OO..',
+      '.......AA.......',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+    move: [
+      '....OOOOOOOO....',
+      '..OOPPPPPPPPOO..',
+      '.OPPPSSSSSSPPPO.',
+      'OPPPSSAAAASSPPPO',
+      'OPPSSAAWWAAASPPO',
+      'OPPPSSAAAASSPPPO',
+      '.OPPPSSSSSSPPPO.',
+      '..OOPPPPPPPPOO..',
+      '.OAAO..OO..OAAO.',
+      '..AA...AA...AA..',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  mech: {
     idle: [
       '.A............A.',
       '..AA..OOOO..AA..',
@@ -592,7 +714,197 @@ const MONSTER_GRIDS: Readonly<
       '................',
     ],
   },
-  chaos_emperor: {
+  cyborg: {
+    idle: [
+      '....OOOOOOOO....',
+      '...OPPPPPPPPO...',
+      '...OAAAAAAAOO...',
+      '...OSAWWWWASO...',
+      '....OSSSSSSO....',
+      '..OOOPPPPPPOOO..',
+      '.OPPPSSSSSSPPPO.',
+      '.OPPPSSAASSPPOAO',
+      '.OP..SSSSSS.OAAO',
+      '.O...SSSSSS..OO.',
+      '....OPO..OPO....',
+      '....OSO..OSO....',
+      '....OPO..OPO....',
+      '....OOO..OOO....',
+      '................',
+      '................',
+    ],
+    move: [
+      '....OOOOOOOO....',
+      '...OPPPPPPPPO...',
+      '...OAAAAAAAOO...',
+      '...OSAWWWWASO...',
+      '....OSSSSSSO....',
+      '..OOOPPPPPPOOO..',
+      '.OPPPSSSSSSPPPO.',
+      '.OPPPSSAASSPPOAO',
+      '.....SSSSSS.OAAO',
+      '....OPO..OPO....',
+      '...OSO....OSO...',
+      '...OPO....OPO...',
+      '...OOO....OOO...',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  valkyrie: {
+    idle: [
+      'A...O.OOOO.O...A',
+      'AA.OAAWWWWAAO.AA',
+      '.AAO.OPPPPO.OAA.',
+      '..AA.OPWWPO.AA..',
+      '.AAOOPPPPPPOOAA.',
+      'AAOPPPAAAAPPPOAA',
+      'A.OPPPSSSSPPPO.A',
+      '..OP.PPSSPP.PO.W',
+      '..O..PSSSSP..O.W',
+      '.....OPPPPO...AW',
+      '....OPO..OPO..A.',
+      '....OSO..OSO....',
+      '....OSO..OSO....',
+      '....OOO..OOO....',
+      '................',
+      '................',
+    ],
+    move: [
+      'AA..O.OOOO.O..AA',
+      '.AAOAAWWWWAAOAA.',
+      '..AA.OPPPPO.AA..',
+      '.AA..OPWWPO..AA.',
+      'AA.OOPPPPPPOO.AA',
+      'A.OPPPAAAAPPPO.A',
+      '..OPPPSSSSPPPO.W',
+      '..OP.PPSSPP.POAW',
+      '.....PSSSSP...A.',
+      '....OPPPPPPO....',
+      '...OPO....OPO...',
+      '...OSO....OSO...',
+      '...OOO....OOO...',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  imp: {
+    idle: [
+      '....O......O....',
+      '...OAO....OAO...',
+      '....OOPPPPOO....',
+      '...OPPAWWAPPO...',
+      '...OPPPPPPPPO...',
+      '..OOOPSSSSPOOO..',
+      '.OA.OPPPPPPO.AO.',
+      '.O..OPAAAAPO..O.',
+      '....OPPPPPPO....',
+      '.....OP..PO.....',
+      '....OSO..OSO....',
+      '....OOO..OOO....',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+    move: [
+      '...O........O...',
+      '..OAO......OAO..',
+      '....OOPPPPOO....',
+      '...OPPAWWAPPO...',
+      '...OPPPPPPPPO...',
+      '.OO.OPSSSSPO.OO.',
+      'OA..OPPPPPPO..AO',
+      '....OPAAAAPO....',
+      '....OPPPPPPO....',
+      '....OP....PO....',
+      '...OSO....OSO...',
+      '...OOO....OOO...',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  demon: {
+    idle: [
+      'O..O..OOOO..O..O',
+      'OA.O.OAAAAO.O.AO',
+      'OAAOOPPPPPPOOAAO',
+      'OAAOPPAWWAPPOAAO',
+      'OPAOOPPPPPPOOAPO',
+      'OPPPSSSSSSSSPPPO',
+      'OPP.OSSAAASS.PPO',
+      'OP..OSAWWASO..PO',
+      '....OPPPPPPO....',
+      '...OPO.OO.OPO...',
+      '...OPSO..OSPO...',
+      '..OSSO....OSSO..',
+      '..OAAO....OAAO..',
+      '..OOOO....OOOO..',
+      '................',
+      '................',
+    ],
+    move: [
+      'O.OO..OOOO..OO.O',
+      'OAAO.OAAAAO.OAAO',
+      'OAAOOPPPPPPOOAAO',
+      'OPPOPPAWWAPPOPPO',
+      'OPP.OPPPPPPO.PPO',
+      'OP..SSSSSSSS..PO',
+      '....OSSAAASS....',
+      '....OSAWWASO....',
+      '...OPPPPPPPPO...',
+      '..OPO..OO..OPO..',
+      '..OPSO....OSPO..',
+      '.OSSO......OSSO.',
+      '.OOOO......OOOO.',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  mimic: {
+    idle: [
+      '................',
+      '................',
+      '...OOOOOOOOOO...',
+      '..OPPPPPPPPPPO..',
+      '.OPPAAAAAAAAPPO.',
+      '.OPOOOOOOOOOOPO.',
+      '.OPOWOWWWOWOWPO.',
+      '.OPOAAOOOOAAOPO.',
+      '.OPOWWWWWWWWOPO.',
+      '.OPOOOOOOOOOOPO.',
+      '.OPPPPPPPPPPPPO.',
+      '.OPSSAAAAAASSPO.',
+      '..OSSSSSSSSSSO..',
+      '...OO......OO...',
+      '................',
+      '................',
+    ],
+    move: [
+      '................',
+      '...OOOOOOOOOO...',
+      '..OPPPPPPPPPPO..',
+      '.OPPAAAAAAAAPPO.',
+      '.OPOOOOOOOOOOPO.',
+      '.OPOWWWOWWWOWPO.',
+      '.OPOAAOOOOAAOPO.',
+      '.OPOWWWWWWWWOPO.',
+      '.OPOOOOOOOOOOPO.',
+      '.OPPPPPPPPPPPPO.',
+      '.OPSSAAAAAASSPO.',
+      '..OSSSSSSSSSSO..',
+      '..OO........OO..',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  emperor: {
     idle: [
       '.A..O.O..O.O..A.',
       'AAA.OAAWWAAO.AAA',
@@ -886,7 +1198,7 @@ function drawGearOverlay(
 
 export class SpriteFactory {
   private readonly jobs: Record<JobId, JobSpriteSet>;
-  private readonly monsters: Record<MonsterId, MonsterSpriteSet>;
+  private readonly monsters = new Map<MonsterId, MonsterSpriteSet>();
   private readonly npcs: Record<NpcId, THREE.Texture>;
   private readonly equippedCache = new Map<string, THREE.CanvasTexture>();
   private readonly loader = new THREE.TextureLoader();
@@ -918,33 +1230,36 @@ export class SpriteFactory {
     }
     this.jobs = jobMap;
 
-    const monMap = {} as Record<MonsterId, MonsterSpriteSet>;
-    for (const monsterId of MONSTER_IDS) {
-      const frames = MONSTER_GRIDS[monsterId];
-      const pal = MONSTERS[monsterId].palette;
-      const set: MonsterSpriteSet = {
-        idle: renderGrid(frames.idle, pal, false),
-        move: renderGrid(frames.move, pal, false),
-      };
-      monMap[monsterId] = set;
-
-      const customUrl = CUSTOM_MONSTER_SPRITES[monsterId];
-      if (customUrl) {
-        this.loader.load(customUrl, (tex) => {
-          configureHd2dTexture(tex);
-          this.extraTextures.push(tex);
-          set.idle = tex;
-          set.move = tex;
-        });
-      }
-    }
-    this.monsters = monMap;
-
     const npcMap = {} as Record<NpcId, THREE.Texture>;
     for (const npcId of NPC_IDS) {
       npcMap[npcId] = renderGrid(NPC_GRIDS[npcId], NPCS[npcId].palette, true);
     }
     this.npcs = npcMap;
+  }
+
+  private getOrBuildMonsterSet(monsterId: MonsterId): MonsterSpriteSet {
+    const cached = this.monsters.get(monsterId);
+    if (cached) return cached;
+
+    const monDef = MONSTERS[monsterId];
+    const frames = MONSTER_ARCHETYPE_GRIDS[monDef.spriteArchetype];
+    const tierOverlay: JobTier | undefined = monDef.tier === 'boss' ? 3 : undefined;
+    const set: MonsterSpriteSet = {
+      idle: renderGrid(frames.idle, monDef.palette, false, tierOverlay),
+      move: renderGrid(frames.move, monDef.palette, false, tierOverlay),
+    };
+    this.monsters.set(monsterId, set);
+
+    const customUrl = CUSTOM_MONSTER_SPRITES[monsterId];
+    if (customUrl) {
+      this.loader.load(customUrl, (tex) => {
+        configureHd2dTexture(tex);
+        this.extraTextures.push(tex);
+        set.idle = tex;
+        set.move = tex;
+      });
+    }
+    return set;
   }
 
   getJobTexture(job: JobId, frame: JobSpriteFrame): THREE.Texture {
@@ -988,7 +1303,7 @@ export class SpriteFactory {
   }
 
   getMonsterTexture(monsterId: MonsterId, frame: MonsterSpriteFrame): THREE.Texture {
-    return this.monsters[monsterId][frame];
+    return this.getOrBuildMonsterSet(monsterId)[frame];
   }
 
   getNpcTexture(npcId: NpcId): THREE.Texture {
@@ -1001,10 +1316,11 @@ export class SpriteFactory {
       this.jobs[jobId].walkA.dispose();
       this.jobs[jobId].walkB.dispose();
     }
-    for (const monsterId of MONSTER_IDS) {
-      this.monsters[monsterId].idle.dispose();
-      this.monsters[monsterId].move.dispose();
+    for (const set of this.monsters.values()) {
+      set.idle.dispose();
+      set.move.dispose();
     }
+    this.monsters.clear();
     for (const npcId of NPC_IDS) {
       this.npcs[npcId].dispose();
     }

@@ -257,7 +257,7 @@ export function GmToolsDrawer({
             <button
               key={mapId}
               type="button"
-              title={MAPS[mapId].name}
+              title={MAPS[mapId].nameTh ?? MAPS[mapId].name}
               onClick={() => onRunCommand(`/tp ${mapId}`)}
               className={`rounded-lg border py-1.5 px-1 text-[10px] font-bold cursor-pointer truncate ${
                 currentMapId === mapId
@@ -268,8 +268,14 @@ export function GmToolsDrawer({
               {mapId === 'starter_town_00'
                 ? '🏘️ เมือง'
                 : mapId === 'rift_nexus_01'
-                  ? '🌿 ทุ่งนอกเมือง'
-                  : '🌸 ศาลเจ้า'}
+                  ? '🌿 แฟนตาซี'
+                  : mapId === 'cyber_shrine_02'
+                    ? '🌸 ซามูไร'
+                    : mapId === 'scifi_citadel_03'
+                      ? '🤖 ไซไฟ'
+                      : mapId === 'demon_abyss_04'
+                        ? '👹 ปีศาจ'
+                        : '🕹️ เรโทร'}
             </button>
           ))}
         </div>

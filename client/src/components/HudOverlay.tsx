@@ -6,12 +6,14 @@ import {
   GAME_TITLE,
   JOBS,
   MAPS,
+  MAP_IDS,
   MONSTERS,
   MUTATIONS,
 } from '@game/shared';
 import type {
   FieldEventId,
   FieldState,
+  MapId,
   MonsterId,
   MonsterResist,
   MutationType,
@@ -61,6 +63,15 @@ interface HudOverlayProps {
   readonly onLogout: () => void;
   readonly onRespawn: () => void;
 }
+
+const WORLD_ROUTE_SHORT: Readonly<Record<MapId, string>> = {
+  starter_town_00: '🏘️ เมือง',
+  rift_nexus_01: '🌿 แฟนตาซี',
+  cyber_shrine_02: '🌸 ซามูไร',
+  scifi_citadel_03: '🤖 ไซไฟ',
+  demon_abyss_04: '👹 ปีศาจ',
+  retro_arcade_05: '🕹️ เรโทร',
+};
 
 const MUTATION_BADGE_CLASS: Readonly<Record<Exclude<MutationType, 'none'>, string>> = {
   golden: 'bg-amber-400/90 text-slate-950',
@@ -429,7 +440,7 @@ export function HudOverlay({
               {GAME_TITLE}
             </div>
             <div className="text-[11px] text-slate-300">
-              {map.name} • <span className="text-emerald-300">{onlineInMap} ออนไลน์</span>
+              {map.nameTh ?? map.name} • <span className="text-emerald-300">{onlineInMap} ออนไลน์</span>
               {map.safeZone ? (
                 <>
                   {' '}• <span className="text-emerald-300 font-bold">🛡️ Safe Zone</span>
@@ -439,6 +450,22 @@ export function HudOverlay({
                   {' '}• <span className="text-rose-300">{monsterCount} มอน</span>
                 </>
               )}
+            </div>
+            <div className="mt-1 hidden lg:flex items-center justify-end gap-1 text-[9px]">
+              {MAP_IDS.map((mid, idx) => (
+                <span key={mid} className="inline-flex items-center gap-1">
+                  <span
+                    className={`rounded px-1.5 py-0.2 font-bold ${
+                      mid === map.id
+                        ? 'bg-cyan-500/30 border border-cyan-400/70 text-cyan-200'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {WORLD_ROUTE_SHORT[mid]}
+                  </span>
+                  {idx < MAP_IDS.length - 1 && <span className="text-slate-600">→</span>}
+                </span>
+              ))}
             </div>
           </div>
 

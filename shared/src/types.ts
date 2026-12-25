@@ -45,21 +45,139 @@ export const JOB_IDS = [
 ] as const;
 export type JobId = (typeof JOB_IDS)[number];
 
+export const MONSTER_SPRITE_ARCHETYPES = [
+  'slime',
+  'goblin',
+  'wolf',
+  'fairy',
+  'skeleton',
+  'knight',
+  'golem',
+  'dragon',
+  'samurai',
+  'yokai',
+  'tengu',
+  'oni',
+  'drone',
+  'mech',
+  'cyborg',
+  'valkyrie',
+  'imp',
+  'demon',
+  'mimic',
+  'emperor',
+] as const;
+export type MonsterSpriteArchetype = (typeof MONSTER_SPRITE_ARCHETYPES)[number];
+
 export const MONSTER_IDS = [
-  // Normal monsters (6 — covering Retro, Fantasy, Cyberpunk, Sci-Fi, Samurai)
-  'pixel_slime',
+  // === Map 1: Emerald Fantasy Kingdom (rift_nexus_01) — 20 unique Fantasy monsters ===
+  'forest_slime',
+  'meadow_rabbit',
+  'moss_mushroom',
   'goblin_mage',
-  'neon_drone',
-  'mecha_wolf',
+  'pixie_wisp',
+  'wild_boar',
+  'thorn_treant',
+  'dire_wolf',
+  'bandit_archer',
+  'stone_gargoyle',
+  'skeleton_swordsman',
+  'orc_warrior',
+  'harpie_scout',
+  'dark_elf_ranger',
+  'crystal_elemental',
+  'minotaur_brute',
+  'wyvern_hatchling',
+  'forest_golem_king',
+  'lich_lord',
+  'elder_dragon',
+
+  // === Map 2: Sakura Samurai Shrine (cyber_shrine_02) — 20 unique Samurai & Yokai monsters ===
+  'paper_shikigami',
+  'lantern_yokai',
+  'tanuki_rogue',
+  'bamboo_spirit',
+  'umbrella_kasa',
+  'kitsune_initiate',
+  'ashigaru_spearman',
+  'shadow_shinobi',
+  'cursed_doll',
+  'kappa_brawler',
   'ronin_ghost',
-  'glitch_mimic',
-  // Mini-Bosses (3 — Samurai, Cyberpunk, Sci-Fi)
+  'crimson_kabuto',
+  'komainu_guardian',
+  'yuki_onna',
+  'blade_dancer_spirit',
+  'tengu_warlord',
+  'nine_tail_phantom',
   'oni_overlord',
+  'shrine_dragon_spirit',
+  'shogun_mecha',
+
+  // === Map 3: Neon Sci-Fi Metropolis (scifi_citadel_03) — 20 unique Sci-Fi & Cyberpunk monsters ===
+  'nano_beetle',
+  'security_probe',
+  'neon_drone',
+  'holo_panther',
+  'laser_turret',
+  'mecha_wolf',
+  'cyber_punk_raider',
+  'plasma_android',
+  'chrome_assassin',
+  'ion_crawler',
+  'exo_trooper',
+  'railgun_sniper_bot',
+  'quantum_wraith',
+  'grav_sentinel',
+  'hyper_mantis_mech',
+  'reactor_juggernaut',
+  'aegis_interceptor',
   'cyber_valkyrie',
   'star_golem',
-  // World Bosses (3 — Fantasy, Samurai x Sci-Fi, Retro x Multiverse)
-  'elder_dragon',
-  'shogun_mecha',
+  'omega_mech',
+
+  // === Map 4: Crimson Demon Abyss (demon_abyss_04) — 20 unique Demon & Infernal monsters ===
+  'imp_scout',
+  'ash_crawler',
+  'hellhound',
+  'brimstone_bat',
+  'crimson_cultist',
+  'magma_slime',
+  'succubus_charm',
+  'bone_reaper',
+  'inferno_hound',
+  'obsidian_gargoyle',
+  'blood_knight',
+  'abyss_warlock',
+  'hellfire_elemental',
+  'chaos_behemoth',
+  'cerberus_alpha',
+  'dread_inquisitor',
+  'fallen_seraph',
+  'balrog_warden',
+  'arch_succubus',
+  'abyss_demon_lord',
+
+  // === Map 5: 8-Bit Retro Glitch Realm (retro_arcade_05) — 20 unique Retro & Arcade monsters ===
+  'pixel_slime',
+  'bit_bat',
+  'voxel_crab',
+  'coin_goblin',
+  'tetris_cube',
+  'arcade_ghost',
+  'chip_knight',
+  'glitch_mimic',
+  'sprite_wizard',
+  'byte_serpent',
+  'neon_invader',
+  'cartridge_golem',
+  'joystick_mech',
+  'scanline_phantom',
+  'boss_rush_clone',
+  'corrupted_hero',
+  'hyper_pixel_dragon',
+  'glitch_hydra',
+  'arcade_overlord',
   'chaos_emperor',
 ] as const;
 export type MonsterId = (typeof MONSTER_IDS)[number];
@@ -201,7 +319,14 @@ export type AffixId = (typeof AFFIX_IDS)[number];
 export const STAT_KEYS = ['str', 'agi', 'vit', 'int', 'dex', 'luk'] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 
-export const MAP_IDS = ['starter_town_00', 'rift_nexus_01', 'cyber_shrine_02'] as const;
+export const MAP_IDS = [
+  'starter_town_00',
+  'rift_nexus_01',
+  'cyber_shrine_02',
+  'scifi_citadel_03',
+  'demon_abyss_04',
+  'retro_arcade_05',
+] as const;
 export type MapId = (typeof MAP_IDS)[number];
 
 export const WARP_PORTAL_IDS = [
@@ -209,6 +334,13 @@ export const WARP_PORTAL_IDS = [
   'portal_nexus_to_town',
   'portal_nexus_to_shrine',
   'portal_shrine_to_nexus',
+  'portal_shrine_to_scifi',
+  'portal_scifi_to_shrine',
+  'portal_scifi_to_demon',
+  'portal_demon_to_scifi',
+  'portal_demon_to_retro',
+  'portal_retro_to_demon',
+  'portal_retro_to_town',
 ] as const;
 export type WarpPortalId = (typeof WARP_PORTAL_IDS)[number];
 
@@ -461,6 +593,7 @@ export interface MonsterDef {
   nameTh?: string;
   theme?: string;
   tier: MonsterTier;
+  spriteArchetype: MonsterSpriteArchetype;
   level: number;
   maxHp: number;
   atkMin: number;

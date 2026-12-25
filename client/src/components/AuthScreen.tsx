@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { GAME_TITLE, JOBS, JOB_IDS } from '@game/shared';
+import { GAME_TITLE } from '@game/shared';
 import { supabase } from '../lib/supabase';
-import { PixelAvatar } from './PixelAvatar';
 
 export type KickedReason = 'duplicate_login' | 'banned' | 'server_shutdown' | null;
 
@@ -186,53 +185,47 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
-        {/* Left Chaos Multiverse Hero Banner */}
-        <section className="lg:col-span-2 rounded-2xl border border-fuchsia-500/30 bg-slate-950/75 backdrop-blur-md p-6 flex flex-col justify-between shadow-[0_0_40px_rgba(168,85,247,0.15)]">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/40 bg-cyan-500/10 px-3 py-1 text-xs font-semibold tracking-wider text-cyan-300 uppercase">
-              Chaos Multiverse HD-2D
-            </div>
-            <h1 className="mt-4 text-3xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300">
-              {GAME_TITLE}
-            </h1>
-            <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-              โลกออนไลน์ที่รวมแฟนตาซี ซามูไร ไซเบอร์พังก์ ไซไฟ และเรโทรเข้าด้วยกัน
-              ออกล่ามอนสเตอร์กลายพันธุ์และทอย Chaos Dice เปลี่ยนชะตาแบบเรียลไทม์
-            </p>
+      <div className="w-full max-w-md flex flex-col items-center gap-6">
+        {/* Game Logo */}
+        <header className="flex flex-col items-center text-center select-none">
+          <div className="h-16 w-16 rounded-2xl border border-fuchsia-400/50 bg-gradient-to-br from-amber-500/20 via-fuchsia-600/25 to-cyan-500/25 backdrop-blur-md flex items-center justify-center shadow-[0_0_32px_rgba(217,70,239,0.35)]">
+            <svg
+              viewBox="0 0 48 48"
+              className="h-10 w-10"
+              fill="none"
+              aria-hidden="true"
+            >
+              <polygon
+                points="24,4 42,14 42,34 24,44 6,34 6,14"
+                stroke="url(#roLogoGrad)"
+                strokeWidth="3"
+                fill="rgba(15,23,42,0.75)"
+              />
+              <polygon
+                points="24,11 35,17.5 35,30.5 24,37 13,30.5 13,17.5"
+                stroke="#38f6ff"
+                strokeWidth="1.5"
+                fill="rgba(217,70,239,0.18)"
+              />
+              <circle cx="24" cy="24" r="3.5" fill="#fde047" />
+              <circle cx="18" cy="19" r="2" fill="#e879f9" />
+              <circle cx="30" cy="29" r="2" fill="#38f6ff" />
+              <defs>
+                <linearGradient id="roLogoGrad" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#fcd34d" />
+                  <stop offset="0.5" stopColor="#e879f9" />
+                  <stop offset="1" stopColor="#38f6ff" />
+                </linearGradient>
+              </defs>
+            </svg>
           </div>
+          <h1 className="mt-3 text-3xl sm:text-4xl font-black tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300 drop-shadow-[0_2px_18px_rgba(217,70,239,0.35)]">
+            {GAME_TITLE}
+          </h1>
+        </header>
 
-          <div className="mt-6">
-            <p className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-3">
-              4 อาชีพข้ามมิติ
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
-              {JOB_IDS.map((jobId) => {
-                const job = JOBS[jobId];
-                return (
-                  <div
-                    key={jobId}
-                    className="rounded-xl border border-slate-800 bg-slate-900/80 p-2.5 flex items-center gap-2.5"
-                  >
-                    <div
-                      className="rounded-lg p-1 shrink-0 border border-white/10"
-                      style={{ backgroundColor: `${job.palette.primary}22` }}
-                    >
-                      <PixelAvatar job={jobId} size={36} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-100 truncate">{job.name}</div>
-                      <div className="text-[11px] text-slate-400 truncate">{job.nameTh}</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* Right Auth Card */}
-        <section className="lg:col-span-3 rounded-2xl border border-slate-700/70 bg-slate-950/85 backdrop-blur-md p-6 sm:p-8 shadow-2xl flex flex-col justify-center">
+        {/* Login Card */}
+        <section className="w-full rounded-2xl border border-slate-700/70 bg-slate-950/85 backdrop-blur-md p-6 sm:p-7 shadow-2xl">
           {kickedReason && (
             <div
               role="alert"

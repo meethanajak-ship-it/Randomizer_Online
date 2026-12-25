@@ -9,6 +9,7 @@ import {
 import type { PartyState, RiftStatusSnapshot, RiftTierId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface RiftDungeonModalProps {
   readonly socket: GameClientSocket;
@@ -59,8 +60,10 @@ export function RiftDungeonModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-fuchsia-400/55 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_55px_rgba(192,132,252,0.28)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -232,7 +235,7 @@ export function RiftDungeonModal({
                   : `🌀 เปิดประตู ${tierDef.name} (จ่าย ${tierDef.entryGoldCost.toLocaleString()} G)`}
           </button>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

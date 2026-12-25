@@ -15,6 +15,7 @@ import {
 import type { HotbarSlot, ModifierKey, Modifiers, SelfState, SkillTreeNodeId } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface SkillTreeModalProps {
   readonly socket: GameClientSocket;
@@ -95,7 +96,7 @@ export function SkillTreeModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-cyan-500/40 bg-slate-950/95 p-5 shadow-[0_0_50px_rgba(6,182,212,0.22)]">
+      <RpgPanel variant="modal" animate className="w-full max-w-2xl max-h-[88vh] overflow-y-auto p-5">
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
@@ -306,7 +307,7 @@ export function SkillTreeModal({
             })}
           </div>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

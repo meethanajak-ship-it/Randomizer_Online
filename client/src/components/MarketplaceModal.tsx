@@ -3,6 +3,7 @@ import { ITEMS, MARKET_FEE_RATE, MARKET_MAX_ACTIVE_PER_CHAR } from '@game/shared
 import type { ItemId, MarketListing, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface MarketplaceModalProps {
   readonly socket: GameClientSocket;
@@ -123,8 +124,10 @@ export function MarketplaceModal({ socket, selfState, onClose }: MarketplaceModa
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl border border-amber-400/55 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_50px_rgba(251,191,36,0.22)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-4xl max-h-[90vh] flex flex-col p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -445,7 +448,7 @@ export function MarketplaceModal({ socket, selfState, onClose }: MarketplaceModa
             </div>
           )}
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

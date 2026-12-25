@@ -8,6 +8,7 @@ import type {
 } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { GameIcon, RpgPanel } from './ui';
 
 export interface TradeCandidatePlayer {
   readonly id: string;
@@ -175,15 +176,17 @@ export function TradeModal({
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
         onClick={onClosePicker}
       >
-        <div
-          className="w-full max-w-md rounded-2xl border border-amber-400/55 bg-slate-950/95 p-5 shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
-            <div>
-              <h2 className="text-base font-black text-amber-300">
-                🤝 แลกเปลี่ยนไอเทม & เงิน (Player Trade)
-              </h2>
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-md p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--ui-border-gold-dark)]/75 pb-3">
+          <div>
+            <h2 className="font-display text-base font-black text-amber-200">
+              🤝 แลกเปลี่ยนไอเทม & เงิน (Player Trade)
+            </h2>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 เลือกผู้เล่นที่อยู่ในแมปเดียวกัน (ระยะไม่เกิน {TRADE_MAX_RANGE}m) เพื่อส่งคำขอแลกเปลี่ยน
               </p>
@@ -230,7 +233,7 @@ export function TradeModal({
               ))
             )}
           </div>
-        </div>
+        </RpgPanel>
       </div>
     );
   }
@@ -240,7 +243,7 @@ export function TradeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl border-2 border-amber-400/65 bg-slate-950/96 p-4 sm:p-5 shadow-[0_0_50px_rgba(251,191,36,0.22)] overflow-hidden">
+      <RpgPanel variant="modal" animate className="w-full max-w-4xl max-h-[92vh] flex flex-col p-4 sm:p-5 overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
@@ -291,13 +294,16 @@ export function TradeModal({
                       key={entry.itemId}
                       className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/75 px-2.5 py-1.5 text-xs"
                     >
-                      <div className="min-w-0">
-                        <div className="font-bold text-white truncate">
-                          <span className="text-amber-300">{plus}</span>
-                          {def.nameTh}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          คงเหลือ {remain}/{entry.quantity}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <GameIcon kind="item" id={entry.itemId} size={20} />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">
+                            <span className="text-amber-300">{plus}</span>
+                            {def.nameTh}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            คงเหลือ {remain}/{entry.quantity}
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -520,7 +526,7 @@ export function TradeModal({
             </button>
           </div>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }
@@ -559,7 +565,11 @@ export function TradeInviteToast({
   };
 
   return (
-    <div className="pointer-events-auto fixed bottom-32 left-1/2 z-40 -translate-x-1/2 w-80 rounded-2xl border-2 border-amber-400/80 bg-slate-950/95 backdrop-blur-md p-4 shadow-[0_0_32px_rgba(251,191,36,0.4)]">
+    <RpgPanel
+      variant="modal"
+      animate
+      className="pointer-events-auto fixed bottom-32 left-1/2 z-40 -translate-x-1/2 w-80 p-4"
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-black uppercase tracking-wider text-amber-300">
           🤝 คำขอแลกเปลี่ยน (Trade)
@@ -588,6 +598,6 @@ export function TradeInviteToast({
           ปฏิเสธ
         </button>
       </div>
-    </div>
+    </RpgPanel>
   );
 }

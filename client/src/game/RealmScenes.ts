@@ -7,7 +7,14 @@
 import * as THREE from 'three';
 import { FIELD_EVENTS, MAPS, WARP_PORTALS, WARP_PORTAL_IDS } from '@game/shared';
 import type { FieldEventId, MapId } from '@game/shared';
-import type { DayNightMode, RiftNexusEnvironment } from './SceneBuilder';
+import type { DayNightMode, RiftNexusEnvironment, SceneQualityTier } from './SceneBuilder';
+import {
+  addReflectiveWetPuddles,
+  computeOrganicFlicker,
+  configureTightShadowCamera,
+  createAtmosphericParticles,
+  updateSnappedSunShadow,
+} from './sceneAtmosphere';
 
 interface RealmLightingPreset {
   readonly sky: THREE.Color;
@@ -113,16 +120,7 @@ function createThemedRealmBase(
   const sunLight = new THREE.DirectionalLight(dayPreset.sunColor.getHex(), dayPreset.sunIntensity);
   sunLight.position.copy(dayPreset.sunOffset);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 115;
-  const shadowExtent = 36;
-  sunLight.shadow.camera.left = -shadowExtent;
-  sunLight.shadow.camera.right = shadowExtent;
-  sunLight.shadow.camera.top = shadowExtent;
-  sunLight.shadow.camera.bottom = -shadowExtent;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.03;
+  configureTightShadowCamera(sunLight, 2048);
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -239,6 +237,23 @@ function createThemedRealmBase(
     group.add(pGroup);
   }
 
+  addReflectiveWetPuddles(
+    group,
+    [
+      { x: 7.5, z: -8.0, r: 2.0, tint: '#16243a' },
+      { x: -8.0, z: 7.5, r: 1.9, tint: '#231633' },
+    ],
+    trackGeo,
+    trackMat,
+  );
+  const realmParticles = createAtmosphericParticles(
+    MAPS[mapId].bounds,
+    dayPreset.sunColor.getStyle(),
+    nightPreset.sunColor.getStyle(),
+    150,
+  );
+  group.add(realmParticles.points);
+
   let blend = 0;
   const currentSunOffset = dayPreset.sunOffset.clone();
   const targetSky = new THREE.Color();
@@ -297,8 +312,7 @@ function createThemedRealmBase(
     sunLight.color.lerp(targetSun, lerpSpeed);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunIntensity, lerpSpeed);
     currentSunOffset.copy(dayPreset.sunOffset).lerp(nightPreset.sunOffset, blend);
-    sunLight.target.position.set(focusX, 0, focusZ);
-    sunLight.position.set(focusX + currentSunOffset.x, currentSunOffset.y, focusZ + currentSunOffset.z);
+    updateSnappedSunShadow(sunLight, focusX, focusZ, currentSunOffset);
 
     hemiLight.color.lerp(targetHemiSky, lerpSpeed);
     hemiLight.groundColor.lerp(targetHemiGround, lerpSpeed);
@@ -310,9 +324,13 @@ function createThemedRealmBase(
     }
 
     const pointScale = THREE.MathUtils.lerp(dayPreset.pointLightScale, nightPreset.pointLightScale, blend);
-    for (const entry of accentLights) {
-      entry.light.intensity = entry.baseIntensity * pointScale;
+    for (let i = 0; i < accentLights.length; i += 1) {
+      const entry = accentLights[i];
+      if (!entry) continue;
+      entry.light.intensity = entry.baseIntensity * pointScale * computeOrganicFlicker(elapsed, i);
     }
+
+    realmParticles.update(mode, fieldEvent, dt, elapsed);
 
     for (const item of floatingMeshes) {
       item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.1 + item.phase) * 0.25;
@@ -323,14 +341,25 @@ function createThemedRealmBase(
     return currentBloom;
   };
 
+  const setQuality = (tier: SceneQualityTier): void => {
+    realmParticles.setQuality(tier);
+    const nextSize = tier === 'medium' ? 1024 : 2048;
+    if (sunLight.shadow.mapSize.x !== nextSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      configureTightShadowCamera(sunLight, nextSize);
+    }
+  };
+
   const dispose = (): void => {
     scene.remove(group, sunLight, sunLight.target, hemiLight);
+    realmParticles.dispose();
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) t.dispose();
   };
 
-  return { group, sunLight, hemiLight, update, dispose };
+  return { group, sunLight, hemiLight, setQuality, update, dispose };
 }
 
 /** Map 3: Neon Sci-Fi Metropolis (`scifi_citadel_03`) */

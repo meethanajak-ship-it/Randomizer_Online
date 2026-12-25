@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { CHAT_MAX_LENGTH } from '@game/shared';
 import type { ChatMessage } from '@game/shared';
+import { RpgPanel } from './ui';
 
 interface ChatBoxProps {
   readonly history: readonly ChatMessage[];
@@ -32,15 +33,17 @@ export function ChatBox({ history, inputRef, onFocusInput, onSendMessage, onHide
   };
 
   return (
-    <section className="w-72 sm:w-80 rounded-2xl border border-slate-700/80 bg-slate-950/75 backdrop-blur-md p-3 shadow-xl">
-      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-slate-800/80">
-        <span className="text-[11px] font-black text-cyan-300">💬 แชต (Chat)</span>
+    <RpgPanel variant="hud" className="w-72 sm:w-80 p-3">
+      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-[var(--ui-border-gold-dark)]/70">
+        <span className="font-display text-[11px] font-bold tracking-wider text-amber-200">
+          💬 แชต (CHAT)
+        </span>
         {onHide && (
           <button
             type="button"
             title="ซ่อนกล่องแชต"
             onClick={onHide}
-            className="rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+            className="rounded px-1.5 py-0.5 text-[10px] font-bold text-[var(--ui-text-muted)] hover:bg-slate-800 hover:text-white cursor-pointer"
           >
             ✕
           </button>
@@ -51,14 +54,14 @@ export function ChatBox({ history, inputRef, onFocusInput, onSendMessage, onHide
         className="h-28 overflow-y-auto space-y-1 pr-1 text-xs leading-relaxed"
       >
         {history.length === 0 ? (
-          <p className="text-slate-500 italic">
-            คลิกมอนตีออโต้ • คลิกของ/กด E เก็บดรอป • กด C สเตตัส • I กระเป๋า
+          <p className="text-[var(--ui-text-muted)] italic text-[11px]">
+            คลิกมอนตีออโต้ • E เก็บของ • M แผนที่โลก • T เทรด • B ตั้งร้าน
           </p>
         ) : (
           history.map((msg) => (
             <div key={msg.id} className="break-words">
-              <span className="font-bold text-cyan-300">{msg.senderName}: </span>
-              <span className="text-slate-100">{msg.text}</span>
+              <span className="font-bold text-[var(--ui-accent)]">{msg.senderName}: </span>
+              <span className="text-[var(--ui-text-main)]">{msg.text}</span>
             </div>
           ))
         )}
@@ -73,15 +76,15 @@ export function ChatBox({ history, inputRef, onFocusInput, onSendMessage, onHide
           onFocus={onFocusInput}
           onChange={(e) => setText(e.target.value)}
           placeholder="กด Enter เพื่อแชต..."
-          className="flex-1 rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none select-text"
+          className="flex-1 rounded-lg border border-[var(--ui-border-gold-dark)] bg-[var(--ui-bg-inset)] px-3 py-1.5 text-xs text-[var(--ui-text-main)] placeholder-slate-500 focus:border-[var(--ui-accent)] focus:outline-none select-text"
         />
         <button
           type="submit"
-          className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 px-3 py-1.5 text-xs font-bold text-white hover:brightness-110 cursor-pointer"
+          className="rounded-lg border border-amber-300/70 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-700 px-3 py-1.5 text-xs font-black text-slate-950 hover:brightness-110 cursor-pointer"
         >
           ส่ง
         </button>
       </form>
-    </section>
+    </RpgPanel>
   );
 }

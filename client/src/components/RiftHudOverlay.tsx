@@ -1,5 +1,6 @@
 import { ITEMS, RIFT_ANOMALIES, RIFT_TIERS } from '@game/shared';
 import type { RiftCompletionEvent, RiftStatusSnapshot } from '@game/shared';
+import { RpgPanel } from './ui';
 
 interface RiftHudOverlayProps {
   readonly rift: RiftStatusSnapshot | null;
@@ -33,7 +34,11 @@ export function RiftHudOverlay({
     <>
       {/* Top-Center Active Chaos Rift Wave HUD */}
       {rift && (
-        <div className="pointer-events-auto fixed top-4 left-1/2 z-20 -translate-x-1/2 w-[92vw] max-w-lg rounded-2xl border border-fuchsia-400/70 bg-slate-950/90 backdrop-blur-md px-4 py-2.5 shadow-[0_0_32px_rgba(192,132,252,0.35)]">
+        <RpgPanel
+          variant="banner"
+          corners={false}
+          className="pointer-events-auto fixed top-4 left-1/2 z-20 -translate-x-1/2 w-[92vw] max-w-lg px-4 py-2.5"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="rounded-lg bg-fuchsia-600/80 px-2 py-0.5 text-[11px] font-black text-white shrink-0">
@@ -88,18 +93,16 @@ export function RiftHudOverlay({
                     : `เหลือมอน ${rift.monstersRemaining}/${rift.totalWaveMonsters}`}
             </div>
           </div>
-        </div>
+        </RpgPanel>
       )}
 
       {/* Completion / Failure Celebration Modal */}
       {result && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div
-            className={`w-full max-w-md rounded-2xl border-2 bg-slate-950/95 p-6 text-center shadow-2xl ${
-              result.cleared
-                ? 'border-amber-300 shadow-[0_0_50px_rgba(251,191,36,0.4)]'
-                : 'border-rose-500/70 shadow-[0_0_40px_rgba(244,63,94,0.3)]'
-            }`}
+          <RpgPanel
+            variant={result.cleared ? 'modal' : 'danger'}
+            animate
+            className="w-full max-w-md p-6 text-center"
           >
             <div className="text-3xl mb-1">{result.cleared ? '🏆' : '⏰'}</div>
             <h2
@@ -182,7 +185,7 @@ export function RiftHudOverlay({
                 </button>
               )}
             </div>
-          </div>
+          </RpgPanel>
         </div>
       )}
     </>

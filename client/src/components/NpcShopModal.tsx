@@ -24,6 +24,7 @@ import type {
 } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface NpcShopModalProps {
   readonly socket: GameClientSocket;
@@ -198,16 +199,18 @@ export function NpcShopModal({ socket, selfState, npcId, onClose }: NpcShopModal
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl rounded-2xl border border-amber-400/45 bg-slate-950/95 p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-4xl p-5 sm:p-6 max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ui-border-gold-dark)]/75 pb-4">
           <div>
-            <h2 className="text-xl font-black text-amber-300 flex items-center gap-2">
+            <h2 className="font-display text-xl font-black text-amber-200 flex items-center gap-2">
               🏪 {merchant.name} ({merchant.nameTh})
-              <span className="rounded bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 text-xs font-black text-amber-200">
+              <span className="font-pixel rounded bg-amber-500/20 border border-[var(--ui-border-gold)] px-2.5 py-0.5 text-[11px] text-amber-200">
                 {selfState.gold.toLocaleString()} G
               </span>
             </h2>
@@ -670,7 +673,7 @@ export function NpcShopModal({ socket, selfState, npcId, onClose }: NpcShopModal
             </div>
           )}
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

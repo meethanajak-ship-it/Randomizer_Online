@@ -14,6 +14,7 @@ import {
   OVERWORLD_MAP_IDS,
 } from '@game/shared';
 import type { FieldEventId, ItemId, JobId, MapId, MonsterId, MutationType } from '@game/shared';
+import { RpgPanel } from './ui';
 
 interface GmToolsDrawerProps {
   readonly currentMapId: MapId;
@@ -42,7 +43,12 @@ export function GmToolsDrawer({
   const isEquip = itemDef.effect.type === 'equip';
 
   return (
-    <div className="pointer-events-auto fixed top-20 right-4 z-40 w-80 max-h-[80vh] overflow-y-auto rounded-2xl border-2 border-amber-400/70 bg-slate-950/95 backdrop-blur-md p-4 shadow-[0_0_40px_rgba(251,191,36,0.3)] space-y-3.5 text-xs">
+    <RpgPanel
+      variant="modal"
+      animate
+      className="pointer-events-auto fixed top-20 right-4 z-40 w-80 max-h-[80vh] overflow-y-auto p-4 text-xs"
+    >
+      <div className="space-y-3.5">
       <div className="flex items-center justify-between border-b border-slate-800 pb-2">
         <div className="font-black text-amber-300 tracking-wide">👑 GM TEST TOOLS</div>
         <button
@@ -308,6 +314,7 @@ export function GmToolsDrawer({
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </RpgPanel>
   );
 }

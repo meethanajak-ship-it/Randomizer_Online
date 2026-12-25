@@ -15,13 +15,24 @@ import {
   buildRetroArcadeScene,
   buildSciFiCitadelScene,
 } from './RealmScenes';
+import {
+  addReflectiveWetPuddles,
+  computeOrganicFlicker,
+  configureTightShadowCamera,
+  createAtmosphericParticles,
+  createInstancedSwayingGrass,
+  updateSnappedSunShadow,
+  type SceneQualityTier,
+} from './sceneAtmosphere';
 
 export type DayNightMode = 'day' | 'night';
+export type { SceneQualityTier };
 
 export interface RiftNexusEnvironment {
   readonly group: THREE.Group;
   readonly sunLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
+  readonly setQuality: (tier: SceneQualityTier) => void;
   readonly update: (
     mode: DayNightMode,
     fieldEvent: FieldEventId | null,
@@ -196,16 +207,7 @@ export function buildRiftNexusScene(scene: THREE.Scene): RiftNexusEnvironment {
   );
   sunLight.position.copy(DAY_PRESET.sunOffset);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 110;
-  const shadowExtent = 34;
-  sunLight.shadow.camera.left = -shadowExtent;
-  sunLight.shadow.camera.right = shadowExtent;
-  sunLight.shadow.camera.top = shadowExtent;
-  sunLight.shadow.camera.bottom = -shadowExtent;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.03;
+  configureTightShadowCamera(sunLight, 2048);
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -671,6 +673,23 @@ export function buildRiftNexusScene(scene: THREE.Scene): RiftNexusEnvironment {
       group.add(pGroup);
     }
 
+  // HD-2D Wind-Swaying Instanced Grass, Reflective Wet Puddles & Atmospheric Particles
+  const swayingGrass = createInstancedSwayingGrass(bounds, 220, '#4ca344', 8.0, 3.6);
+  group.add(swayingGrass.mesh);
+  addReflectiveWetPuddles(
+    group,
+    [
+      { x: 9.5, z: -6.5, r: 2.2, tint: '#1b2842' },
+      { x: -10.5, z: 7.0, r: 1.9, tint: '#192a38' },
+      { x: 6.2, z: 10.5, r: 1.6, tint: '#1e2940' },
+      { x: -7.5, z: -12.0, r: 2.0, tint: '#251a3d' },
+    ],
+    trackGeo,
+    trackMat,
+  );
+  const particles = createAtmosphericParticles(bounds, '#fef3c7', '#7dd3fc', 160);
+  group.add(particles.points);
+
   // --- Dynamic Day / Night + Chaos Field Shift Smooth Transition ---
   let blend = 0; // 0 = day, 1 = night
   const currentSunOffset = DAY_PRESET.sunOffset.clone();
@@ -753,12 +772,7 @@ export function buildRiftNexusScene(scene: THREE.Scene): RiftNexusEnvironment {
     sunLight.color.lerp(targetSun, lerpSpeed);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunIntensity, lerpSpeed);
     currentSunOffset.copy(DAY_PRESET.sunOffset).lerp(NIGHT_PRESET.sunOffset, blend);
-    sunLight.target.position.set(focusX, 0, focusZ);
-    sunLight.position.set(
-      focusX + currentSunOffset.x,
-      currentSunOffset.y,
-      focusZ + currentSunOffset.z,
-    );
+    updateSnappedSunShadow(sunLight, focusX, focusZ, currentSunOffset);
 
     hemiLight.color.lerp(targetHemiSky, lerpSpeed);
     hemiLight.groundColor.lerp(targetHemiGround, lerpSpeed);
@@ -778,7 +792,7 @@ export function buildRiftNexusScene(scene: THREE.Scene): RiftNexusEnvironment {
       blend,
     );
     for (const mat of lanternMaterials) {
-      mat.emissiveIntensity = lanternIntensity;
+      mat.emissiveIntensity = lanternIntensity * (0.92 + Math.sin(elapsed * 7.2) * 0.08);
     }
 
     const pointScale = THREE.MathUtils.lerp(
@@ -786,9 +800,14 @@ export function buildRiftNexusScene(scene: THREE.Scene): RiftNexusEnvironment {
       NIGHT_PRESET.pointLightScale,
       blend,
     );
-    for (const entry of accentLights) {
-      entry.light.intensity = entry.baseIntensity * pointScale;
+    for (let i = 0; i < accentLights.length; i += 1) {
+      const entry = accentLights[i];
+      if (!entry) continue;
+      entry.light.intensity = entry.baseIntensity * pointScale * computeOrganicFlicker(elapsed, i);
     }
+
+    swayingGrass.update(elapsed);
+    particles.update(mode, fieldEvent, dt, elapsed);
 
     for (const crystal of floatingCrystals) {
       crystal.mesh.position.y = crystal.baseY + Math.sin(elapsed * 2.1 + crystal.phase) * 0.25;
@@ -799,14 +818,27 @@ export function buildRiftNexusScene(scene: THREE.Scene): RiftNexusEnvironment {
     return currentBloom;
   };
 
+  const setQuality = (tier: SceneQualityTier): void => {
+    swayingGrass.setQuality(tier);
+    particles.setQuality(tier);
+    const nextSize = tier === 'medium' ? 1024 : 2048;
+    if (sunLight.shadow.mapSize.x !== nextSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      configureTightShadowCamera(sunLight, nextSize);
+    }
+  };
+
   const dispose = (): void => {
     scene.remove(group, sunLight, sunLight.target, hemiLight);
+    swayingGrass.dispose();
+    particles.dispose();
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) t.dispose();
   };
 
-  return { group, sunLight, hemiLight, update, dispose };
+  return { group, sunLight, hemiLight, setQuality, update, dispose };
 }
 
 function createCyberShrineGroundTexture(): THREE.CanvasTexture {
@@ -919,15 +951,7 @@ export function buildCyberShrineScene(scene: THREE.Scene): RiftNexusEnvironment 
   const sunLight = new THREE.DirectionalLight(shrineDay.sunColor.getHex(), shrineDay.sunIntensity);
   sunLight.position.copy(shrineDay.sunOffset);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 110;
-  const shadowExtent = 34;
-  sunLight.shadow.camera.left = -shadowExtent;
-  sunLight.shadow.camera.right = shadowExtent;
-  sunLight.shadow.camera.top = shadowExtent;
-  sunLight.shadow.camera.bottom = -shadowExtent;
-  sunLight.shadow.bias = -0.0005;
+  configureTightShadowCamera(sunLight, 2048);
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -1172,6 +1196,24 @@ export function buildCyberShrineScene(scene: THREE.Scene): RiftNexusEnvironment 
     group.add(pGroup);
   }
 
+  addReflectiveWetPuddles(
+    group,
+    [
+      { x: 6.5, z: -7.5, r: 2.1, tint: '#2a1a3d' },
+      { x: -7.5, z: 6.5, r: 2.0, tint: '#1b2640' },
+      { x: 8.0, z: 11.0, r: 1.8, tint: '#291c3a' },
+    ],
+    trackGeo,
+    trackMat,
+  );
+  const shrineParticles = createAtmosphericParticles(
+    MAPS.cyber_shrine_02.bounds,
+    '#fbcfe8',
+    '#f472b6',
+    160,
+  );
+  group.add(shrineParticles.points);
+
   let blend = 0;
   const currentSunOffset = shrineDay.sunOffset.clone();
   const targetSky = new THREE.Color();
@@ -1238,12 +1280,7 @@ export function buildCyberShrineScene(scene: THREE.Scene): RiftNexusEnvironment 
     sunLight.color.lerp(targetSun, lerpSpeed);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunIntensity, lerpSpeed);
     currentSunOffset.copy(shrineDay.sunOffset).lerp(shrineNight.sunOffset, blend);
-    sunLight.target.position.set(focusX, 0, focusZ);
-    sunLight.position.set(
-      focusX + currentSunOffset.x,
-      currentSunOffset.y,
-      focusZ + currentSunOffset.z,
-    );
+    updateSnappedSunShadow(sunLight, focusX, focusZ, currentSunOffset);
 
     hemiLight.color.lerp(targetHemiSky, lerpSpeed);
     hemiLight.groundColor.lerp(targetHemiGround, lerpSpeed);
@@ -1263,9 +1300,13 @@ export function buildCyberShrineScene(scene: THREE.Scene): RiftNexusEnvironment 
       shrineNight.pointLightScale,
       blend,
     );
-    for (const entry of accentLights) {
-      entry.light.intensity = entry.baseIntensity * pointScale;
+    for (let i = 0; i < accentLights.length; i += 1) {
+      const entry = accentLights[i];
+      if (!entry) continue;
+      entry.light.intensity = entry.baseIntensity * pointScale * computeOrganicFlicker(elapsed, i);
     }
+
+    shrineParticles.update(mode, fieldEvent, dt, elapsed);
 
     for (const item of floatingMeshes) {
       item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.2 + item.phase) * 0.22;
@@ -1276,14 +1317,25 @@ export function buildCyberShrineScene(scene: THREE.Scene): RiftNexusEnvironment 
     return currentBloom;
   };
 
+  const setQuality = (tier: SceneQualityTier): void => {
+    shrineParticles.setQuality(tier);
+    const nextSize = tier === 'medium' ? 1024 : 2048;
+    if (sunLight.shadow.mapSize.x !== nextSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      configureTightShadowCamera(sunLight, nextSize);
+    }
+  };
+
   const dispose = (): void => {
     scene.remove(group, sunLight, sunLight.target, hemiLight);
+    shrineParticles.dispose();
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) t.dispose();
   };
 
-  return { group, sunLight, hemiLight, update, dispose };
+  return { group, sunLight, hemiLight, setQuality, update, dispose };
 }
 
 function createCobblestoneTexture(): THREE.CanvasTexture {
@@ -1395,16 +1447,7 @@ export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment 
   const sunLight = new THREE.DirectionalLight(townDay.sunColor.getHex(), townDay.sunIntensity);
   sunLight.position.copy(townDay.sunOffset);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 100;
-  const shadowExtent = 30;
-  sunLight.shadow.camera.left = -shadowExtent;
-  sunLight.shadow.camera.right = shadowExtent;
-  sunLight.shadow.camera.top = shadowExtent;
-  sunLight.shadow.camera.bottom = -shadowExtent;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.03;
+  configureTightShadowCamera(sunLight, 2048);
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -1810,6 +1853,25 @@ export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment 
     group.add(pGroup);
   }
 
+  const townGrass = createInstancedSwayingGrass(MAPS.starter_town_00.bounds, 120, '#5ea350', 11.5, 4.0);
+  group.add(townGrass.mesh);
+  addReflectiveWetPuddles(
+    group,
+    [
+      { x: 4.5, z: 3.5, r: 1.5, tint: '#1d2d45' },
+      { x: -5.2, z: -4.8, r: 1.4, tint: '#1b2b3e' },
+    ],
+    trackGeo,
+    trackMat,
+  );
+  const townParticles = createAtmosphericParticles(
+    MAPS.starter_town_00.bounds,
+    '#fef3c7',
+    '#93c5fd',
+    110,
+  );
+  group.add(townParticles.points);
+
   let blend = 0;
   const currentSunOffset = townDay.sunOffset.clone();
   const targetSky = new THREE.Color();
@@ -1856,12 +1918,7 @@ export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment 
     sunLight.color.lerp(targetSun, lerpSpeed);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunIntensity, lerpSpeed);
     currentSunOffset.copy(townDay.sunOffset).lerp(townNight.sunOffset, blend);
-    sunLight.target.position.set(focusX, 0, focusZ);
-    sunLight.position.set(
-      focusX + currentSunOffset.x,
-      currentSunOffset.y,
-      focusZ + currentSunOffset.z,
-    );
+    updateSnappedSunShadow(sunLight, focusX, focusZ, currentSunOffset);
 
     hemiLight.color.lerp(targetHemiSky, lerpSpeed);
     hemiLight.groundColor.lerp(targetHemiGround, lerpSpeed);
@@ -1874,7 +1931,7 @@ export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment 
 
     const lIntensity = THREE.MathUtils.lerp(townDay.lanternEmissive, townNight.lanternEmissive, blend);
     for (const mat of lanternMaterials) {
-      mat.emissiveIntensity = lIntensity;
+      mat.emissiveIntensity = lIntensity * (0.92 + Math.sin(elapsed * 6.5) * 0.08);
     }
 
     const pointScale = THREE.MathUtils.lerp(
@@ -1882,9 +1939,14 @@ export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment 
       townNight.pointLightScale,
       blend,
     );
-    for (const entry of accentLights) {
-      entry.light.intensity = entry.baseIntensity * pointScale;
+    for (let i = 0; i < accentLights.length; i += 1) {
+      const entry = accentLights[i];
+      if (!entry) continue;
+      entry.light.intensity = entry.baseIntensity * pointScale * computeOrganicFlicker(elapsed, i);
     }
+
+    townGrass.update(elapsed);
+    townParticles.update(mode, null, dt, elapsed);
 
     for (const item of floatingMeshes) {
       item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.0 + item.phase) * 0.18;
@@ -1895,14 +1957,27 @@ export function buildStarterTownScene(scene: THREE.Scene): RiftNexusEnvironment 
     return currentBloom;
   };
 
+  const setQuality = (tier: SceneQualityTier): void => {
+    townGrass.setQuality(tier);
+    townParticles.setQuality(tier);
+    const nextSize = tier === 'medium' ? 1024 : 2048;
+    if (sunLight.shadow.mapSize.x !== nextSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      configureTightShadowCamera(sunLight, nextSize);
+    }
+  };
+
   const dispose = (): void => {
     scene.remove(group, sunLight, sunLight.target, hemiLight);
+    townGrass.dispose();
+    townParticles.dispose();
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) t.dispose();
   };
 
-  return { group, sunLight, hemiLight, update, dispose };
+  return { group, sunLight, hemiLight, setQuality, update, dispose };
 }
 
 export function buildMapScene(scene: THREE.Scene, mapId: MapId): RiftNexusEnvironment {

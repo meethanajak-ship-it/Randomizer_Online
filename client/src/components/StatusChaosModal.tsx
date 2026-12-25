@@ -22,6 +22,7 @@ import type {
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
 import { PixelAvatar } from './PixelAvatar';
+import { RpgPanel } from './ui';
 
 interface StatusChaosModalProps {
   readonly socket: GameClientSocket;
@@ -96,8 +97,10 @@ function AffixCard({
 
   return (
     <div
-      className="rounded-xl border bg-slate-900/85 p-3"
-      style={{ borderColor: `${color}80` }}
+      className={`relative rounded-xl border bg-slate-900/85 p-3 overflow-hidden ${
+        affix.tier === 'legendary' ? 'ro-legendary-shimmer' : ''
+      }`}
+      style={{ borderColor: `${color}b0`, boxShadow: `0 0 14px ${color}33` }}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -180,22 +183,24 @@ export function StatusChaosModal({ socket, selfState, onClose }: StatusChaosModa
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl rounded-2xl border border-slate-700 bg-slate-950/95 p-5 sm:p-6 shadow-2xl my-auto max-h-[92vh] overflow-y-auto"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-4xl p-5 sm:p-6 my-auto max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ui-border-gold-dark)]/75 pb-4">
           <div className="flex items-center gap-3">
             <div
-              className="rounded-xl p-1.5 border border-white/10"
+              className="rounded-xl p-1.5 border border-[var(--ui-border-gold-dark)]"
               style={{ backgroundColor: `${job.palette.primary}30` }}
             >
               <PixelAvatar job={selfState.job} size={52} />
             </div>
             <div>
-              <h2 className="text-xl font-black text-white flex items-center gap-2">
+              <h2 className="font-display text-xl font-black text-amber-100 flex items-center gap-2">
                 {selfState.name}
-                <span className="rounded bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-xs font-bold text-amber-300">
+                <span className="font-pixel rounded bg-amber-500/20 border border-[var(--ui-border-gold)] px-2 py-0.5 text-[11px] font-bold text-amber-200">
                   {selfState.gold.toLocaleString()} G
                 </span>
               </h2>
@@ -404,7 +409,7 @@ export function StatusChaosModal({ socket, selfState, onClose }: StatusChaosModa
             </button>
           </section>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

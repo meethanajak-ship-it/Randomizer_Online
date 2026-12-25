@@ -60,6 +60,7 @@ import {
   type ProjectedResourceNode,
 } from '../game/GameEngine';
 import { soundEngine } from '../lib/audio';
+import { resolveUiFxTier } from '../lib/uiTheme';
 import {
   DEFAULT_GAME_SETTINGS,
   DEFAULT_HUD_LAYOUT,
@@ -917,6 +918,9 @@ export function GameWorldScreen({
           event.targetId,
           event.heal ? 'heal' : event.crit ? 'crit' : 'damage',
         );
+        if (event.crit && involvesSelf) {
+          engine.triggerScreenShake(0.14, 115);
+        }
       }
 
       if (event.skillId !== null) {
@@ -1528,8 +1532,17 @@ export function GameWorldScreen({
     : null;
   const hiddenPanels = HIDDEN_PANEL_CHIPS.filter((chip) => !settings.ui[chip.key]);
 
+  const uiFxTier = resolveUiFxTier(settings.graphics);
+  const uiFieldEvent =
+    MAPS[selfState.mapId].safeZone || fieldState === null ? 'normal' : fieldState.current;
+
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#070611] select-none">
+    <div
+      data-time={dayNight}
+      data-field-event={uiFieldEvent}
+      data-ui-fx={uiFxTier}
+      className="relative h-screen w-screen overflow-hidden bg-[#070611] select-none font-thai"
+    >
       {/* Three.js HD-2D Viewport */}
       <div ref={viewportRef} className="absolute inset-0 h-full w-full cursor-crosshair" />
 
@@ -1830,16 +1843,16 @@ export function GameWorldScreen({
           <div
             key={dmg.id}
             style={{ left: dmg.screenX, top: dmg.screenY }}
-            className={`animate-float-damage absolute font-black tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] ${
+            className={`animate-float-damage font-pixel absolute font-bold tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.98)] ${
               dmg.style === 'crit'
-                ? 'text-2xl text-amber-300'
+                ? 'text-xl text-amber-300'
                 : dmg.style === 'heal'
-                  ? 'text-lg text-emerald-300'
+                  ? 'text-base text-emerald-300'
                   : dmg.style === 'incoming'
-                    ? 'text-base text-rose-400'
+                    ? 'text-sm text-rose-400'
                     : dmg.style === 'miss'
-                      ? 'text-xs italic text-slate-300'
-                      : 'text-base text-white'
+                      ? 'text-[11px] italic text-slate-300'
+                      : 'text-sm text-white'
             }`}
           >
             {dmg.text}

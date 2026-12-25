@@ -9,6 +9,7 @@ import {
 } from '@game/shared';
 import type { CharacterSummary, CreateCharacterPayload } from '@game/shared';
 import { PixelAvatar } from './PixelAvatar';
+import { RpgPanel } from './ui';
 
 export type SocketStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -150,10 +151,10 @@ export function CharacterSelectScreen({
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md">
+      <header className="border-b border-[var(--ui-border-gold-dark)]/80 bg-[#07111e]/90 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300">
+            <h1 className="font-display text-xl sm:text-2xl font-black tracking-wider text-amber-200 drop-shadow-[0_2px_12px_rgba(212,166,82,0.35)]">
               {GAME_TITLE}
             </h1>
             <div className="mt-0.5 flex items-center gap-2 text-xs">
@@ -198,7 +199,7 @@ export function CharacterSelectScreen({
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
           <div>
-            <h2 className="text-2xl font-extrabold text-white">เลือกตัวละคร</h2>
+            <h2 className="font-display text-2xl font-bold text-amber-200">เลือกตัวละคร</h2>
             <p className="text-sm text-slate-400">
               สร้างได้สูงสุด {MAX_CHARACTER_SLOTS} ตัวละคร • ทุกคนเริ่มเป็นนักเลงฝึกหัด แล้วทำเควสเลือกเปลี่ยนอาชีพได้ 6 สายตอน LV.10 / Job 10
             </p>
@@ -262,9 +263,10 @@ export function CharacterSelectScreen({
             const isBusy = busyCharacterId === character.id;
 
             return (
-              <article
+              <RpgPanel
                 key={slot}
-                className="rounded-2xl border border-slate-700/80 bg-slate-950/85 backdrop-blur-md p-6 flex flex-col justify-between min-h-[340px] shadow-xl relative overflow-hidden"
+                variant="hud"
+                className="p-6 flex flex-col justify-between min-h-[340px] relative overflow-hidden"
               >
                 <div
                   className="absolute inset-x-0 top-0 h-1"
@@ -336,7 +338,7 @@ export function CharacterSelectScreen({
                     ลบ
                   </button>
                 </div>
-              </article>
+              </RpgPanel>
             );
           })}
         </div>

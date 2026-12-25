@@ -38,11 +38,16 @@ randomizer-online/
 └─ client/     @game/client  — Vite + React + Tailwind v4 + Three.js, port 5173
    ├─ public/assets/{sprites/, monsters/, models/}
    └─ src/
-      ├─ lib/{supabase.ts, socket.ts, audio.ts, pixelAvatar.ts}
-      ├─ game/{GameEngine.ts, SceneBuilder.ts, SpriteFactory.ts, EntityRenderer.ts, VfxManager.ts, tiltShiftPass.ts}
-      └─ components/{AuthScreen.tsx, CharacterSelectScreen.tsx, GameWorldScreen.tsx, PixelAvatar.tsx,
-                     HudOverlay.tsx, FieldEventBanner.tsx, Hotbar.tsx, StatusChaosModal.tsx,
-                     InventoryPanel.tsx, ChatBox.tsx, NpcShopModal.tsx, PartyPanel.tsx, SkillTreeModal.tsx}
+      ├─ lib/{supabase.ts, socket.ts, audio.ts, pixelAvatar.ts, settings.ts, uiTheme.ts}
+      ├─ game/{GameEngine.ts, SceneBuilder.ts, RealmScenes.ts, sceneAtmosphere.ts, SpriteFactory.ts, EntityRenderer.ts, VfxManager.ts, tiltShiftPass.ts}
+      └─ components/
+         ├─ ui/{RpgPanel.tsx, RpgBar.tsx, RarityFrame.tsx, GameIcon.tsx, index.ts}
+         └─ {AuthScreen.tsx, CharacterSelectScreen.tsx, GameWorldScreen.tsx, FloatingHudPanel.tsx, PixelAvatar.tsx,
+             HudOverlay.tsx, FieldEventBanner.tsx, Hotbar.tsx, MinimapPanel.tsx, WorldMapModal.tsx,
+             StatusChaosModal.tsx, InventoryPanel.tsx, ChatBox.tsx, NpcShopModal.tsx, PartyPanel.tsx,
+             SkillTreeModal.tsx, QuestPanel.tsx, JobAdvanceModal.tsx, TradeModal.tsx, PlayerStallModal.tsx,
+             MarketplaceModal.tsx, CraftingModal.tsx, BankModal.tsx, RiftDungeonModal.tsx, RiftHudOverlay.tsx,
+             SettingsModal.tsx, GmToolsDrawer.tsx}
 ```
 
 คำสั่งหลัก: `npm run build:shared` · `npm run typecheck` · `npm run dev:server` · `npm run dev:client`
@@ -57,6 +62,8 @@ randomizer-online/
    - **ห้ามใช้ `THREE.Sprite`**
    - Texture: `magFilter/minFilter = THREE.NearestFilter`, `generateMipmaps = false`, `colorSpace = THREE.SRGBColorSpace`
    - Pixel Placeholder วาดด้วย HTML5 Canvas ใน `SpriteFactory.ts` โดยออกแบบให้สลับไปโหลดไฟล์ PNG/`.glb` จาก `client/public/assets/` ได้ทันทีในภายหลัง
+   - **Unified Icon Gateway (`client/src/components/ui/GameIcon.tsx`):** ไอคอนไอเทม สกิล และสัตว์ขี่ทั้งหมดต้องเรียกผ่าน `GameIcon` ที่ตั้งค่า `[image-rendering:pixelated]` เพื่อให้สลับไฟล์ PNG จาก `client/public/assets/icons/` ได้จากจุดเดียว
+   - **Unified UI System (`client/src/components/ui/`):** หน้าต่างและ HUD ใหม่ทั้งหมดต้องใช้ `RpgPanel`, `RpgBar`, `RarityFrame`, `GameIcon` และ CSS Variables (`--ui-accent`, `--ui-glow`) เสมอ ห้ามสร้างกล่องพื้นสีทึบหรือกำหนดสีขอบแยกเองจนหลุดโทนฉาก HD-2D
 5. **Server-Authoritative 20Hz (`TICK_MS = 50`):** Client ส่งได้แค่ **Intent** (`ClientToServerEvents`) — Server คำนวณตำแหน่ง, AI, ดาเมจ/ASPD, คูลดาวน์, ของดรอป, อีเวนต์แมป, EXP ทั้งหมด · การสุ่มทุกอย่างใช้ฟังก์ชันใน `formulas.ts` ที่รับ `Rng` จาก Server
 6. **ของดรอปแบบ Atomic & กัน Login ซ้อน:** เก็บของ = ลบออกจาก Map State ทันทีในจังหวะเดียวกับที่ตรวจสอบ (กันของเบิ้ล) · หาก `user_id` เดียวกันล็อกอินซ้อน ให้ **Auto-Save ตัวละครเก่าก่อน** แล้วค่อยเตะ Socket เก่าด้วย `session:kicked`
 7. **ความปลอดภัย Supabase:**

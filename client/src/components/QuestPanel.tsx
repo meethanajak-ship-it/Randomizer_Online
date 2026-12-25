@@ -3,6 +3,7 @@ import { ITEMS, JOBS, MONSTERS, QUESTS, QUEST_IDS } from '@game/shared';
 import type { QuestId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface QuestPanelProps {
   readonly socket: GameClientSocket;
@@ -65,13 +66,15 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-amber-400/50 bg-slate-950/95 p-5 shadow-[0_0_45px_rgba(251,191,36,0.2)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-2xl max-h-[88vh] flex flex-col p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--ui-border-gold-dark)]/75 pb-3">
           <div>
-            <h2 className="text-lg font-black text-amber-300 flex items-center gap-2">
+            <h2 className="font-display text-lg font-bold text-amber-200 flex items-center gap-2">
               📜 กิลด์เควส (Guild Master Sora) — {jobDef.nameTh}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -265,7 +268,7 @@ export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
             );
           })}
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }
@@ -308,28 +311,61 @@ export function QuestMiniTracker({
     const progress = progressMap[activeId]?.progress ?? 0;
     const ready = progress >= def.targetCount;
     return (
-      <div
-        className={`pointer-events-auto rounded-xl border backdrop-blur-md px-3 py-2 text-left shadow-lg transition max-w-[270px] flex items-start gap-2 ${
-          ready
-            ? 'border-amber-300 bg-amber-950/85 text-amber-100 animate-pulse'
-            : 'border-cyan-500/40 bg-slate-950/75 text-slate-200 hover:border-cyan-400'
+      <RpgPanel
+        variant="hud"
+        corners={false}
+        className={`pointer-events-auto px-3 py-2 text-left max-w-[270px] ${
+          ready ? 'ring-2 ring-amber-300/80 animate-pulse' : ''
         }`}
       >
+        <div className="flex items-start gap-2">
+          <button
+            type="button"
+            onClick={onOpenQuestPanel}
+            className="min-w-0 flex-1 text-left cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+              <span className="truncate text-amber-200">📜 {def.nameTh}</span>
+              <span className="font-pixel text-[9px] text-[var(--ui-accent)] shrink-0">
+                {progress}/{def.targetCount}
+              </span>
+            </div>
+            <div className="text-[10px] text-[var(--ui-text-muted)] mt-0.5 truncate">
+              {ready
+                ? '🎁 สำเร็จแล้ว! คลิกเพื่อรับอุปกรณ์ประจำอาชีพ'
+                : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[JOBS[selfState.job].family].itemId].name}`}
+            </div>
+          </button>
+          {onHide && (
+            <button
+              type="button"
+              title="ซ่อนหน้าต่างติดตามเควส"
+              onClick={onHide}
+              className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer shrink-0"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </RpgPanel>
+    );
+  }
+
+  const nextDef = nextAvailableId ? QUESTS[nextAvailableId] : null;
+  if (!nextDef) return null;
+  return (
+    <RpgPanel variant="hud" corners={false} className="pointer-events-auto px-3 py-1.5 text-left max-w-[270px]">
+      <div className="flex items-start gap-2">
         <button
           type="button"
           onClick={onOpenQuestPanel}
           className="min-w-0 flex-1 text-left cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2 text-[11px] font-black">
-            <span className="truncate">📜 {def.nameTh}</span>
-            <span className="font-mono text-amber-300 shrink-0">
-              {progress}/{def.targetCount}
-            </span>
+          <div className="text-[11px] font-black text-amber-200">
+            📜 เควสใหม่พร้อมรับ! <span className="font-pixel text-[9px] text-[var(--ui-accent)]">[Q]</span>
           </div>
-          <div className="text-[10px] text-slate-300 mt-0.5 truncate">
-            {ready
-              ? '🎁 สำเร็จแล้ว! คลิกเพื่อรับอุปกรณ์ประจำอาชีพ'
-              : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[JOBS[selfState.job].family].itemId].name}`}
+          <div className="text-[10px] text-[var(--ui-text-muted)] truncate">
+            {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[JOBS[selfState.job].family].itemId].name}
           </div>
         </button>
         {onHide && (
@@ -343,35 +379,6 @@ export function QuestMiniTracker({
           </button>
         )}
       </div>
-    );
-  }
-
-  const nextDef = nextAvailableId ? QUESTS[nextAvailableId] : null;
-  if (!nextDef) return null;
-  return (
-    <div className="pointer-events-auto rounded-xl border border-amber-400/60 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 text-left shadow-lg hover:bg-amber-950/50 transition max-w-[270px] flex items-start gap-2">
-      <button
-        type="button"
-        onClick={onOpenQuestPanel}
-        className="min-w-0 flex-1 text-left cursor-pointer"
-      >
-        <div className="text-[11px] font-black text-amber-300">
-          📜 เควสใหม่พร้อมรับ! [Q]
-        </div>
-        <div className="text-[10px] text-slate-300 truncate">
-          {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[JOBS[selfState.job].family].itemId].name}
-        </div>
-      </button>
-      {onHide && (
-        <button
-          type="button"
-          title="ซ่อนหน้าต่างติดตามเควส"
-          onClick={onHide}
-          className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer shrink-0"
-        >
-          ✕
-        </button>
-      )}
-    </div>
+    </RpgPanel>
   );
 }

@@ -3,6 +3,7 @@ import { BANK_MAX_SLOTS, ITEMS } from '@game/shared';
 import type { BankEntry, ItemId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface BankModalProps {
   readonly socket: GameClientSocket;
@@ -63,8 +64,10 @@ export function BankModal({ socket, selfState, onClose }: BankModalProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-sky-400/50 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_50px_rgba(56,189,248,0.22)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-4xl max-h-[88vh] flex flex-col p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
@@ -202,7 +205,7 @@ export function BankModal({ socket, selfState, onClose }: BankModalProps) {
             </div>
           </div>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

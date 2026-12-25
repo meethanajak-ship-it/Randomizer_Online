@@ -11,6 +11,7 @@ import {
 import type { MapId, SelfState, Vec2, WarpPortalId } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface WorldMapModalProps {
   readonly socket: GameClientSocket;
@@ -287,14 +288,16 @@ export function WorldMapModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl border border-amber-400/55 bg-gradient-to-b from-[#0d1c2b]/98 via-[#091322]/98 to-[#0b0f1e]/98 p-4 sm:p-5 shadow-[0_0_55px_rgba(34,211,238,0.22)] overflow-hidden"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-5xl max-h-[92vh] flex flex-col p-4 sm:p-5 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--ui-border-gold-dark)]/75 pb-3">
           <div>
-            <h2 className="text-base sm:text-lg font-black text-amber-300 flex items-center gap-2">
+            <h2 className="font-display text-base sm:text-lg font-black text-amber-200 flex items-center gap-2">
               🗺️ แผนที่โลกพหุจักรวาล (World Map)
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5">
@@ -672,7 +675,7 @@ export function WorldMapModal({
             </div>
           </div>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

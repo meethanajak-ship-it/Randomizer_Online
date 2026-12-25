@@ -35,10 +35,11 @@ import {
   buildMapScene,
   type DayNightMode,
   type RiftNexusEnvironment,
+  type SceneQualityTier,
 } from './SceneBuilder';
 import { SpriteFactory } from './SpriteFactory';
 import { VfxManager } from './VfxManager';
-import { createTiltShiftPass, resizeTiltShiftPass } from './tiltShiftPass';
+import { createTiltShiftPass, resizeTiltShiftPass, updateTiltShiftPass } from './tiltShiftPass';
 import type { GraphicsSettings } from '../lib/settings';
 
 export type {
@@ -94,8 +95,16 @@ export class GameEngine {
   private readonly cameraTarget = new THREE.Vector3(0, 0.8, 0);
   private readonly baseCameraOffset = new THREE.Vector3(0, 14.5, 17.5);
   private cameraZoom = 1.0;
+  private cameraStyle: GraphicsSettings['cameraStyle'] = 'hd2d';
   private dayNightMode: DayNightMode = 'day';
   private fieldEvent: FieldEventId | null = null;
+  private qualityTier: SceneQualityTier = 'high';
+  private shakeIntensity = 0;
+  private shakeRemaining = 0;
+  private shakeDuration = 0.001;
+  private shakeOffsetX = 0;
+  private shakeOffsetY = 0;
+  private shakeOffsetZ = 0;
 
   private rafId: number | null = null;
   private lastFrameMs = 0;
@@ -145,11 +154,16 @@ export class GameEngine {
     this.sprites = new SpriteFactory();
     this.entities = new EntityRenderer(this.scene, this.sprites, localCharacterId, initialMapId);
     this.vfx = new VfxManager(this.scene);
+    this.entities.setOnFootstep((x, z) => {
+      if (this.qualityTier !== 'low') {
+        this.vfx.spawnFootstepDust(x, z);
+      }
+    });
 
-    // Post-processing: Render -> UnrealBloom -> Tilt-Shift DoF -> Output
+    // Post-processing: Render -> Selective UnrealBloom -> Tilt-Shift DoF -> Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.55, 0.82);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.52, 0.88);
     this.composer.addPass(this.bloomPass);
     this.tiltShiftPass = createTiltShiftPass(width, height);
     this.composer.addPass(this.tiltShiftPass);
@@ -181,25 +195,46 @@ export class GameEngine {
     });
     this.renderer.shadowMap.needsUpdate = true;
 
+    const nextQuality: SceneQualityTier =
+      settings.preset === 'low' || (!settings.shadows && !settings.bloom)
+        ? 'low'
+        : settings.preset === 'medium' || !settings.tiltShift
+          ? 'medium'
+          : 'high';
+    this.qualityTier = nextQuality;
+    this.environment.setQuality(nextQuality);
+
     this.bloomEnabled = settings.bloom;
     this.bloomPass.enabled = settings.bloom;
+    this.cameraStyle = settings.cameraStyle;
 
-    // Heartwood Classic Top-Down mode: higher top-down angle, razor-sharp pixels (no DoF blur), vibrant exposure
+    // Heartwood Classic Top-Down mode: higher top-down angle, razor-sharp pixels (no DoF blur)
     if (settings.cameraStyle === 'heartwood') {
       this.baseCameraOffset.set(0, 20.5, 11.5);
       this.camera.fov = 32;
       this.tiltShiftPass.enabled = false;
-      this.renderer.toneMappingExposure = 1.18;
     } else {
       this.baseCameraOffset.set(0, 14.5, 17.5);
       this.camera.fov = 38;
       this.tiltShiftPass.enabled = settings.tiltShift;
-      this.renderer.toneMappingExposure = 1.08;
     }
     this.camera.updateProjectionMatrix();
     this.updateCamera();
 
     this.handleResize();
+  }
+
+  /**
+   * Triggers a micro camera shake strictly on CRIT hits or Boss AoE detonations.
+   */
+  triggerScreenShake(intensity: number, durationMs: number): void {
+    const clampedIntensity = clamp(intensity, 0.04, 0.45);
+    const durSec = clamp(durationMs / 1000, 0.06, 0.4);
+    if (clampedIntensity >= this.shakeIntensity || this.shakeRemaining <= 0) {
+      this.shakeIntensity = clampedIntensity;
+      this.shakeDuration = durSec;
+      this.shakeRemaining = durSec;
+    }
   }
 
   setDayNightMode(mode: DayNightMode): void {
@@ -232,6 +267,7 @@ export class GameEngine {
 
   triggerBossAoeExplosion(x: number, z: number, radius: number): void {
     this.vfx.spawnBossAoeExplosion(x, z, radius);
+    this.triggerScreenShake(0.32, 230);
   }
 
   triggerHitFlash(targetId: string, kind: 'damage' | 'crit' | 'heal'): void {
@@ -275,6 +311,7 @@ export class GameEngine {
       this.currentMapId = snapshot.mapId;
       this.environment.dispose();
       this.environment = buildMapScene(this.scene, snapshot.mapId);
+      this.environment.setQuality(this.qualityTier);
       this.scene.traverse((obj) => {
         if (obj instanceof THREE.DirectionalLight || obj instanceof THREE.SpotLight) {
           obj.castShadow = this.shadowsEnabled;
@@ -398,11 +435,15 @@ export class GameEngine {
 
   private updateCamera(): void {
     this.camera.position.set(
-      this.cameraTarget.x + this.baseCameraOffset.x * this.cameraZoom,
-      this.cameraTarget.y + this.baseCameraOffset.y * this.cameraZoom,
-      this.cameraTarget.z + this.baseCameraOffset.z * this.cameraZoom,
+      this.cameraTarget.x + this.baseCameraOffset.x * this.cameraZoom + this.shakeOffsetX,
+      this.cameraTarget.y + this.baseCameraOffset.y * this.cameraZoom + this.shakeOffsetY,
+      this.cameraTarget.z + this.baseCameraOffset.z * this.cameraZoom + this.shakeOffsetZ,
     );
-    this.camera.lookAt(this.cameraTarget);
+    this.camera.lookAt(
+      this.cameraTarget.x + this.shakeOffsetX * 0.45,
+      this.cameraTarget.y,
+      this.cameraTarget.z + this.shakeOffsetZ * 0.45,
+    );
   }
 
   private loop = (nowMs: number): void => {
@@ -422,9 +463,42 @@ export class GameEngine {
       this.cameraTarget.z += (localPos.z - this.cameraTarget.z) * camLerp;
     }
 
+    if (this.shakeRemaining > 0) {
+      this.shakeRemaining = Math.max(0, this.shakeRemaining - dt);
+      const decay = this.shakeRemaining / this.shakeDuration;
+      const mag = this.shakeIntensity * decay * decay;
+      this.shakeOffsetX = (Math.random() - 0.5) * 2 * mag;
+      this.shakeOffsetY = (Math.random() - 0.5) * mag;
+      this.shakeOffsetZ = (Math.random() - 0.5) * 2 * mag;
+    } else {
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+      this.shakeOffsetZ = 0;
+    }
+
     this.vfx.syncTelegraphs(this.activeTelegraphs, Date.now() + this.serverClockOffsetMs);
     this.vfx.update(dt);
     this.updateCamera();
+
+    // Smooth Day (1.08–1.15) vs Night (0.88–0.96) ACES Filmic Exposure + Tilt-Shift Vignette
+    const targetExposure =
+      this.cameraStyle === 'heartwood'
+        ? this.dayNightMode === 'night'
+          ? 0.98
+          : 1.15
+        : this.dayNightMode === 'night'
+          ? 0.92
+          : 1.11;
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
+      this.renderer.toneMappingExposure,
+      targetExposure,
+      Math.min(1, dt * 3.0),
+    );
+
+    if (this.tiltShiftPass.enabled) {
+      const targetVignette = this.dayNightMode === 'night' ? 0.28 : 0.18;
+      updateTiltShiftPass(this.tiltShiftPass, 2.25, targetVignette);
+    }
 
     const bloomStrength = this.environment.update(
       this.dayNightMode,
@@ -434,7 +508,8 @@ export class GameEngine {
       this.cameraTarget.x,
       this.cameraTarget.z,
     );
-    this.bloomPass.strength = this.bloomEnabled ? bloomStrength : 0;
+    const bloomScale = this.qualityTier === 'medium' ? 0.65 : 1.0;
+    this.bloomPass.strength = this.bloomEnabled ? bloomStrength * bloomScale : 0;
 
     this.composer.render();
 
@@ -481,6 +556,8 @@ export class GameEngine {
     this.vfx.dispose();
     this.environment.dispose();
     this.sprites.dispose();
+    this.bloomPass.dispose();
+    this.tiltShiftPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
 

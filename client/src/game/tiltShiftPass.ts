@@ -78,3 +78,18 @@ export function resizeTiltShiftPass(pass: ShaderPass, width: number, height: num
     (resUniform.value as THREE.Vector2).set(Math.max(1, width), Math.max(1, height));
   }
 }
+
+export function updateTiltShiftPass(
+  pass: ShaderPass,
+  blurAmount: number,
+  vignette: number,
+): void {
+  const blurUniform = pass.uniforms['uBlurAmount'];
+  if (blurUniform) {
+    blurUniform.value = blurAmount;
+  }
+  const vigUniform = pass.uniforms['uVignette'];
+  if (vigUniform) {
+    vigUniform.value = vignette;
+  }
+}

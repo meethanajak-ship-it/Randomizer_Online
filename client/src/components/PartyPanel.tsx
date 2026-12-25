@@ -8,6 +8,7 @@ import {
 import type { JobId, PartyInviteEvent, PartyState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgBar, RpgPanel } from './ui';
 
 export interface OnlinePlayerSummary {
   readonly id: string;
@@ -160,7 +161,7 @@ export function PartyPanel({
   return (
     <>
       {/* Left-Side Party HUD */}
-      <aside className="w-72 rounded-2xl border border-emerald-500/35 bg-slate-950/80 backdrop-blur-md p-3 shadow-xl">
+      <RpgPanel variant="hud" className="w-72 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-xs font-black text-emerald-300">
@@ -226,8 +227,6 @@ export function PartyPanel({
               const sp = live ? live.sp : member.sp;
               const maxSp = Math.max(1, live ? live.maxSp : member.maxSp);
               const baseLevel = live ? live.baseLevel : member.baseLevel;
-              const hpPct = Math.min(100, Math.round((hp / maxHp) * 100));
-              const spPct = Math.min(100, Math.round((sp / maxSp) * 100));
               const memberIsLeader = member.characterId === party.leaderId;
               const isSelf = member.characterId === selfCharacterId;
               const isDead = hp <= 0;
@@ -270,24 +269,8 @@ export function PartyPanel({
                       )}
                     </div>
                   </div>
-                  <div className="mt-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-100 ${
-                        hpPct <= 25
-                          ? 'bg-rose-500'
-                          : hpPct <= 55
-                            ? 'bg-amber-400'
-                            : 'bg-emerald-400'
-                      }`}
-                      style={{ width: `${hpPct}%` }}
-                    />
-                  </div>
-                  <div className="mt-0.5 h-1 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-sky-400 transition-all duration-100"
-                      style={{ width: `${spPct}%` }}
-                    />
-                  </div>
+                  <RpgBar mode="hp" size="xs" value={hp} max={maxHp} className="mt-1" />
+                  <RpgBar mode="sp" size="xs" value={sp} max={maxSp} className="mt-0.5" />
                 </div>
               );
             })}
@@ -336,11 +319,15 @@ export function PartyPanel({
             )}
           </div>
         )}
-      </aside>
+      </RpgPanel>
 
       {/* Incoming Party Invite Toast */}
       {pendingInvite && (
-        <div className="pointer-events-auto fixed bottom-28 left-1/2 z-30 -translate-x-1/2 w-80 rounded-2xl border-2 border-emerald-400/75 bg-slate-950/95 backdrop-blur-md p-4 shadow-[0_0_32px_rgba(16,185,129,0.4)]">
+        <RpgPanel
+          variant="modal"
+          animate
+          className="pointer-events-auto fixed bottom-28 left-1/2 z-30 -translate-x-1/2 w-80 p-4"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
               👥 คำเชิญเข้าปาร์ตี้
@@ -369,7 +356,7 @@ export function PartyPanel({
               ปฏิเสธ
             </button>
           </div>
-        </div>
+        </RpgPanel>
       )}
     </>
   );

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { GAME_TITLE, JOBS } from '@game/shared';
 import type { SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
+import { RpgPanel } from './ui';
 import {
   DEFAULT_GAME_SETTINGS,
   DEFAULT_UI_VISIBILITY,
@@ -187,8 +188,10 @@ export function SettingsModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-cyan-400/45 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_50px_rgba(34,211,238,0.2)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -747,7 +750,7 @@ export function SettingsModal({
             </button>
           </div>
         )}
-      </div>
+      </RpgPanel>
     </div>
   );
 }

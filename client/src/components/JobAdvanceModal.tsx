@@ -4,6 +4,7 @@ import type { JobId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
 import { PixelAvatar } from './PixelAvatar';
+import { RpgPanel } from './ui';
 
 interface JobAdvanceModalProps {
   readonly socket: GameClientSocket;
@@ -150,8 +151,10 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-amber-400/55 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_55px_rgba(251,191,36,0.22)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -625,7 +628,7 @@ export function JobAdvanceModal({ socket, selfState, onClose }: JobAdvanceModalP
             </p>
           </div>
         )}
-      </div>
+      </RpgPanel>
     </div>
   );
 }

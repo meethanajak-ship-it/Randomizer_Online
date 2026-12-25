@@ -145,8 +145,11 @@ interface PlayerVisual {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   readonly mountMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   readonly upgradeRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  readonly blobShadow: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  emissiveTex: THREE.Texture;
   currentFrame: JobSpriteFrame;
   walkPhase: number;
+  dustCooldown: number;
   facing: Facing;
   flashTimer: number;
   readonly flashColor: THREE.Color;
@@ -160,6 +163,7 @@ interface NpcVisual {
   readonly z: number;
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  readonly blobShadow: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
 }
 
 interface PortalPickVisual {
@@ -183,6 +187,8 @@ interface MonsterVisual {
   scale: number;
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null;
+  readonly blobShadow: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  emissiveTex: THREE.Texture;
   currentFrame: MonsterSpriteFrame;
   animPhase: number;
   facing: Facing;
@@ -229,6 +235,26 @@ function dropAccentColor(kind: GroundDropKind, itemId: ItemId | null): string {
   return '#34d399';
 }
 
+function createBlobShadowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(6, 8, 16, 0.62)');
+    grad.addColorStop(0.58, 'rgba(6, 8, 16, 0.34)');
+    grad.addColorStop(1, 'rgba(6, 8, 16, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class EntityRenderer {
   private readonly scene: THREE.Scene;
   private readonly sprites: SpriteFactory;
@@ -239,6 +265,14 @@ export class EntityRenderer {
   private readonly sharedResourceGeo = new THREE.PlaneGeometry(1.9, 1.9);
   private readonly sharedMonsterGeo = new THREE.PlaneGeometry(1.35, 1.35);
   private readonly sharedAuraGeo = new THREE.RingGeometry(0.45, 0.65, 24);
+  private readonly sharedBlobShadowGeo = new THREE.CircleGeometry(0.68, 20);
+  private readonly sharedBlobShadowTex = createBlobShadowTexture();
+  private readonly sharedBlobShadowMat = new THREE.MeshBasicMaterial({
+    map: this.sharedBlobShadowTex,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
   private readonly sharedGoldGeo = new THREE.OctahedronGeometry(0.28, 0);
   private readonly sharedItemGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
   private readonly sharedDropRingGeo = new THREE.RingGeometry(0.26, 0.42, 18);
@@ -255,6 +289,7 @@ export class EntityRenderer {
 
   private currentMapId: MapId = DEFAULT_MAP_ID;
   private selectedMonsterId: string | null = null;
+  private onFootstep: ((x: number, z: number) => void) | null = null;
   private readonly projectionScratch = new THREE.Vector3();
 
   constructor(
@@ -287,7 +322,7 @@ export class EntityRenderer {
 
   private clearStaticMapMarkers(): void {
     for (const npc of this.npcVisuals.values()) {
-      this.scene.remove(npc.mesh, npc.ring);
+      this.scene.remove(npc.mesh, npc.ring, npc.blobShadow);
       npc.mesh.material.dispose();
       npc.ring.material.dispose();
     }
@@ -339,6 +374,11 @@ export class EntityRenderer {
       ring.userData['npcId'] = npc.id;
       this.scene.add(ring);
 
+      const npcBlob = new THREE.Mesh(this.sharedBlobShadowGeo, this.sharedBlobShadowMat);
+      npcBlob.rotation.x = -Math.PI / 2;
+      npcBlob.position.set(npc.x, 0.03, npc.z);
+      this.scene.add(npcBlob);
+
       this.npcVisuals.set(npc.id, {
         id: npc.id,
         name: npc.name,
@@ -347,6 +387,7 @@ export class EntityRenderer {
         z: npc.z,
         mesh,
         ring,
+        blobShadow: npcBlob,
       });
     }
 
@@ -505,18 +546,22 @@ export class EntityRenderer {
     return null;
   }
 
+  setOnFootstep(cb: ((x: number, z: number) => void) | null): void {
+    this.onFootstep = cb;
+  }
+
   triggerHitFlash(targetId: string, kind: 'damage' | 'crit' | 'heal'): void {
-    const colorHex = kind === 'heal' ? '#34d399' : kind === 'crit' ? '#fde047' : '#ff6b6b';
+    const colorHex = kind === 'heal' ? '#34d399' : kind === 'crit' ? '#fff7d6' : '#ffffff';
     const player = this.playerVisuals.get(targetId);
     if (player) {
-      player.flashTimer = 0.16;
+      player.flashTimer = kind === 'heal' ? 0.14 : 0.07;
       player.flashColor.set(colorHex);
       return;
     }
     const monster = this.monsterVisuals.get(targetId);
     if (monster) {
-      monster.flashTimer = 0.14;
-      monster.flashColor.set(kind === 'crit' ? '#fde047' : '#ffffff');
+      monster.flashTimer = 0.07;
+      monster.flashColor.set(kind === 'crit' ? '#fff7d6' : '#ffffff');
     }
   }
 
@@ -696,11 +741,12 @@ export class EntityRenderer {
       player.equippedVisuals?.head ?? null,
       player.equippedVisuals?.armor ?? null,
     );
+    const initialEmissiveTex = this.sprites.getJobEmissiveTexture(player.job, 'idle');
     const material = new THREE.MeshStandardMaterial({
       map: initialTex,
       emissive: new THREE.Color('#ffffff'),
-      emissiveMap: initialTex,
-      emissiveIntensity: 0.22,
+      emissiveMap: initialEmissiveTex,
+      emissiveIntensity: 1.25,
       alphaTest: 0.5,
       transparent: false,
       side: THREE.DoubleSide,
@@ -746,6 +792,11 @@ export class EntityRenderer {
     upgradeRing.visible = false;
     this.scene.add(upgradeRing);
 
+    const blobShadow = new THREE.Mesh(this.sharedBlobShadowGeo, this.sharedBlobShadowMat);
+    blobShadow.rotation.x = -Math.PI / 2;
+    blobShadow.position.set(player.x, 0.03, player.z);
+    this.scene.add(blobShadow);
+
     const visual: PlayerVisual = {
       id: player.id,
       job: player.job,
@@ -770,8 +821,11 @@ export class EntityRenderer {
       mesh,
       mountMesh,
       upgradeRing,
+      blobShadow,
+      emissiveTex: initialEmissiveTex,
       currentFrame: 'idle',
       walkPhase: 0,
+      dustCooldown: 0,
       facing: player.facing,
       flashTimer: 0,
       flashColor: new THREE.Color('#ffffff'),
@@ -798,14 +852,18 @@ export class EntityRenderer {
     const mutDef = MUTATIONS[monster.mutation];
     const isMutated = monster.mutation !== 'none';
     const initialTex = this.sprites.getMonsterTexture(monster.monsterId, 'idle');
+    const initialEmissiveTex = this.sprites.getMonsterEmissiveTexture(monster.monsterId, 'idle');
     const tintColor = new THREE.Color(mutDef.tint);
+    const monDef = MONSTERS[monster.monsterId];
+    const isWorldBoss = monDef.tier === 'boss';
+    const isGlowingMob = isMutated || isWorldBoss || monster.monsterId === 'mecha_wolf';
 
     const material = new THREE.MeshStandardMaterial({
       map: initialTex,
       color: tintColor,
       emissive: isMutated ? tintColor.clone() : WHITE_COLOR.clone(),
-      emissiveMap: initialTex,
-      emissiveIntensity: isMutated ? 0.55 : 0.22,
+      emissiveMap: isMutated ? initialTex : initialEmissiveTex,
+      emissiveIntensity: isMutated ? 0.65 : isGlowingMob ? 1.55 : 1.15,
       alphaTest: 0.5,
       transparent: false,
       side: THREE.DoubleSide,
@@ -821,8 +879,12 @@ export class EntityRenderer {
     mesh.position.set(monster.x, height / 2, monster.z);
     this.scene.add(mesh);
 
-    const monDef = MONSTERS[monster.monsterId];
-    const isWorldBoss = monDef.tier === 'boss';
+    const blobShadow = new THREE.Mesh(this.sharedBlobShadowGeo, this.sharedBlobShadowMat);
+    blobShadow.rotation.x = -Math.PI / 2;
+    blobShadow.position.set(monster.x, 0.03, monster.z);
+    blobShadow.scale.set(monster.scale * 0.9, monster.scale * 0.9, 1);
+    this.scene.add(blobShadow);
+
     let auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null;
     if (isMutated || isWorldBoss) {
       const auraMat = new THREE.MeshBasicMaterial({
@@ -849,13 +911,15 @@ export class EntityRenderer {
       scale: monster.scale,
       mesh,
       auraRing,
+      blobShadow,
+      emissiveTex: isMutated ? initialTex : initialEmissiveTex,
       currentFrame: 'idle',
       animPhase: 0,
       facing: monster.facing,
       flashTimer: 0,
       flashColor: new THREE.Color('#ffffff'),
       baseEmissive: isMutated ? tintColor.clone() : WHITE_COLOR.clone(),
-      baseEmissiveIntensity: isMutated ? 0.55 : 0.22,
+      baseEmissiveIntensity: isMutated ? 0.65 : isGlowingMob ? 1.55 : 1.15,
     };
     this.monsterVisuals.set(monster.id, visual);
     return visual;
@@ -911,7 +975,7 @@ export class EntityRenderer {
   }
 
   private disposeMonsterVisual(visual: MonsterVisual): void {
-    this.scene.remove(visual.mesh);
+    this.scene.remove(visual.mesh, visual.blobShadow);
     visual.mesh.material.dispose();
     if (visual.auraRing) {
       this.scene.remove(visual.auraRing);
@@ -978,7 +1042,7 @@ export class EntityRenderer {
   ): void {
     for (const [id, visual] of this.playerVisuals.entries()) {
       if (!activePlayers.has(id)) {
-        this.scene.remove(visual.mesh, visual.mountMesh, visual.upgradeRing);
+        this.scene.remove(visual.mesh, visual.mountMesh, visual.upgradeRing, visual.blobShadow);
         visual.mesh.material.dispose();
         visual.mountMesh.material.dispose();
         visual.upgradeRing.material.dispose();
@@ -1073,9 +1137,21 @@ export class EntityRenderer {
 
       visual.mesh.position.set(x, riderY, z);
       visual.mesh.rotation.set(isDead ? -Math.PI / 2.2 : 0, cameraYaw, 0);
+      visual.blobShadow.position.set(x, 0.03, z);
+      visual.blobShadow.scale.set(nextMount ? 1.3 : 1.0, nextMount ? 1.15 : 0.85, 1);
 
       visual.facing = targetPlayer.facing;
       visual.mesh.scale.x = targetPlayer.facing < 0 ? -1 : 1;
+
+      if (targetPlayer.state === 'moving' && !isDead) {
+        visual.dustCooldown -= dt;
+        if (visual.dustCooldown <= 0) {
+          visual.dustCooldown = nextMount ? 0.16 : 0.26;
+          this.onFootstep?.(x, z);
+        }
+      } else {
+        visual.dustCooldown = 0.05;
+      }
 
       if (nextMount !== visual.mountId) {
         visual.mountId = nextMount;
@@ -1130,8 +1206,10 @@ export class EntityRenderer {
           nextHead,
           nextArmor,
         );
+        const nextEmissive = this.sprites.getJobEmissiveTexture(visual.job, nextFrame);
+        visual.emissiveTex = nextEmissive;
         visual.mesh.material.map = nextTex;
-        visual.mesh.material.emissiveMap = nextTex;
+        visual.mesh.material.emissiveMap = visual.flashTimer > 0 ? nextTex : nextEmissive;
         visual.mesh.material.needsUpdate = true;
       }
 
@@ -1148,11 +1226,15 @@ export class EntityRenderer {
 
       if (visual.flashTimer > 0) {
         visual.flashTimer = Math.max(0, visual.flashTimer - dt);
+        visual.mesh.material.emissiveMap = visual.mesh.material.map;
         visual.mesh.material.emissive.copy(visual.flashColor);
-        visual.mesh.material.emissiveIntensity = 1.6;
+        visual.mesh.material.emissiveIntensity = 1.75;
       } else {
+        if (visual.mesh.material.emissiveMap !== visual.emissiveTex) {
+          visual.mesh.material.emissiveMap = visual.emissiveTex;
+        }
         visual.mesh.material.emissive.copy(WHITE_COLOR);
-        visual.mesh.material.emissiveIntensity = isDead ? 0.05 : 0.22;
+        visual.mesh.material.emissiveIntensity = isDead ? 0.05 : 1.25;
       }
 
       if (targetPlayer.id === this.localCharacterId) {
@@ -1172,6 +1254,8 @@ export class EntityRenderer {
 
       visual.mesh.position.set(x, height / 2, z);
       visual.mesh.rotation.set(0, cameraYaw, 0);
+      visual.blobShadow.position.set(x, 0.03, z);
+      visual.blobShadow.scale.set(targetMonster.scale * 0.9, targetMonster.scale * 0.85, 1);
       visual.facing = targetMonster.facing;
       visual.mesh.scale.set(
         targetMonster.facing < 0 ? -targetMonster.scale : targetMonster.scale,
@@ -1191,16 +1275,25 @@ export class EntityRenderer {
       if (nextFrame !== visual.currentFrame) {
         visual.currentFrame = nextFrame;
         const nextTex = this.sprites.getMonsterTexture(visual.monsterId, nextFrame);
+        const nextEm =
+          visual.mutation !== 'none'
+            ? nextTex
+            : this.sprites.getMonsterEmissiveTexture(visual.monsterId, nextFrame);
+        visual.emissiveTex = nextEm;
         visual.mesh.material.map = nextTex;
-        visual.mesh.material.emissiveMap = nextTex;
+        visual.mesh.material.emissiveMap = visual.flashTimer > 0 ? nextTex : nextEm;
         visual.mesh.material.needsUpdate = true;
       }
 
       if (visual.flashTimer > 0) {
         visual.flashTimer = Math.max(0, visual.flashTimer - dt);
+        visual.mesh.material.emissiveMap = visual.mesh.material.map;
         visual.mesh.material.emissive.copy(visual.flashColor);
-        visual.mesh.material.emissiveIntensity = 1.9;
+        visual.mesh.material.emissiveIntensity = 1.95;
       } else {
+        if (visual.mesh.material.emissiveMap !== visual.emissiveTex) {
+          visual.mesh.material.emissiveMap = visual.emissiveTex;
+        }
         visual.mesh.material.emissive.copy(visual.baseEmissive);
         visual.mesh.material.emissiveIntensity = visual.baseEmissiveIntensity;
       }
@@ -1244,7 +1337,7 @@ export class EntityRenderer {
 
   dispose(): void {
     for (const visual of this.playerVisuals.values()) {
-      this.scene.remove(visual.mesh, visual.mountMesh, visual.upgradeRing);
+      this.scene.remove(visual.mesh, visual.mountMesh, visual.upgradeRing, visual.blobShadow);
       visual.mesh.material.dispose();
       visual.mountMesh.material.dispose();
       visual.upgradeRing.material.dispose();
@@ -1278,6 +1371,9 @@ export class EntityRenderer {
     this.sharedResourceGeo.dispose();
     this.sharedMonsterGeo.dispose();
     this.sharedAuraGeo.dispose();
+    this.sharedBlobShadowGeo.dispose();
+    this.sharedBlobShadowMat.dispose();
+    this.sharedBlobShadowTex.dispose();
     this.sharedGoldGeo.dispose();
     this.sharedItemGeo.dispose();
     this.sharedDropRingGeo.dispose();

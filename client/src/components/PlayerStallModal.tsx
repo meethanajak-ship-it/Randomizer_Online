@@ -12,6 +12,7 @@ import type {
 } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { GameIcon, RpgPanel } from './ui';
 
 interface PlayerStallModalProps {
   readonly socket: GameClientSocket;
@@ -188,14 +189,16 @@ export function PlayerStallModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-amber-400/55 bg-slate-950/96 p-4 sm:p-5 shadow-[0_0_50px_rgba(251,191,36,0.2)] overflow-hidden"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col p-4 sm:p-5 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--ui-border-gold-dark)]/75 pb-3">
           <div>
-            <h2 className="text-base sm:text-lg font-black text-amber-300">
+            <h2 className="font-display text-base sm:text-lg font-black text-amber-200">
               🏪 ร้านค้าผู้เล่นส่วนตัว (Player Vending Stall)
             </h2>
             <p className="text-[11px] text-slate-400">
@@ -510,17 +513,20 @@ export function PlayerStallModal({
                           className="rounded-xl border border-slate-800 bg-slate-950/85 p-2.5 space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-black text-white truncate">
-                                <span className="text-amber-300">{plus}</span>
-                                {def.nameTh}{' '}
-                                <span className="text-[10px] text-slate-400">({def.name})</span>
-                              </div>
-                              <div className="text-[10px] text-slate-400">
-                                เหลือ {slot.quantity} ชิ้น •{' '}
-                                <span className="text-amber-300 font-mono font-bold">
-                                  {slot.priceGold.toLocaleString()} G / ชิ้น
-                                </span>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <GameIcon kind="item" id={slot.itemId} size={22} />
+                              <div className="min-w-0">
+                                <div className="font-black text-white truncate">
+                                  <span className="text-amber-300">{plus}</span>
+                                  {def.nameTh}{' '}
+                                  <span className="text-[10px] text-slate-400">({def.name})</span>
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  เหลือ {slot.quantity} ชิ้น •{' '}
+                                  <span className="font-pixel text-[9px] text-amber-300">
+                                    {slot.priceGold.toLocaleString()} G / ชิ้น
+                                  </span>
+                                </div>
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -559,7 +565,7 @@ export function PlayerStallModal({
             </div>
           </div>
         )}
-      </div>
+      </RpgPanel>
     </div>
   );
 }

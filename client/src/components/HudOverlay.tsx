@@ -30,6 +30,7 @@ import type {
 import { FieldEventBanner } from './FieldEventBanner';
 import { FloatingHudPanel } from './FloatingHudPanel';
 import { PixelAvatar } from './PixelAvatar';
+import { RpgBar, RpgPanel } from './ui';
 
 export interface TargetMonsterInfo {
   readonly id: string;
@@ -143,8 +144,6 @@ export function HudOverlay({
 }: HudOverlayProps) {
   const job = JOBS[selfState.job];
   const map = MAPS[selfState.mapId ?? DEFAULT_MAP_ID];
-  const hpPct = Math.min(100, Math.round((selfState.hp / Math.max(1, selfState.derived.maxHp)) * 100));
-  const spPct = Math.min(100, Math.round((selfState.sp / Math.max(1, selfState.derived.maxSp)) * 100));
   const baseExpPct =
     selfState.baseExpToNext > 0
       ? Math.min(100, Math.round((selfState.baseExp / selfState.baseExpToNext) * 100))
@@ -194,16 +193,16 @@ export function HudOverlay({
         >
           <div className="relative">
             {map.safeZone ? (
-              <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md pl-4 pr-8 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)] whitespace-nowrap">
-                <div className="text-xs font-black text-emerald-300 tracking-wide">
+              <RpgPanel variant="banner" corners={false} className="pl-4 pr-8 py-2 text-center whitespace-nowrap">
+                <div className="font-display text-xs font-bold text-emerald-300 tracking-wide">
                   🛡️ {map.nameTh ?? map.name} — เขตเมืองปลอดภัย (Safe Zone)
                 </div>
-                <div className="text-[10px] text-slate-300 mt-0.5">
+                <div className="text-[10px] text-[var(--ui-text-muted)] mt-0.5">
                   ห้ามมอนสเตอร์เข้า • ฟื้นฟู HP/SP ไว 3× • เดินออกประตูเหนือไปล่ามอน หรือกด [M] เปิดแผนที่โลก
                 </div>
-              </div>
+              </RpgPanel>
             ) : (
-              <div className="pr-5">
+              <div>
                 <FieldEventBanner
                   fieldState={fieldState}
                   approxServerNow={approxServerNow}
@@ -215,7 +214,7 @@ export function HudOverlay({
               type="button"
               title="ซ่อนแบนเนอร์ด้านบน"
               onClick={() => onHidePanel('fieldBanner')}
-              className="absolute top-1.5 right-2 rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              className="absolute top-1.5 right-2 z-10 rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
             >
               ✕
             </button>
@@ -223,45 +222,39 @@ export function HudOverlay({
         </FloatingHudPanel>
       )}
 
-      {/* Target Monster Bar */}
+      {/* Target Monster / World Boss Bar (with Trailing Damage & Enrage <40%) */}
       {selectedMonster && (
-      <div className="pointer-events-none absolute top-[82px] left-1/2 z-20 -translate-x-1/2 flex flex-col items-center w-full max-w-md px-4">
+      <div className="pointer-events-none absolute top-[86px] left-1/2 z-20 -translate-x-1/2 flex flex-col items-center w-full max-w-md px-4">
         {(() => {
           const monDef = MONSTERS[selectedMonster.monsterId];
           const isWorldBoss = monDef.tier === 'boss';
           const isMiniBoss = monDef.tier === 'miniboss';
+          const bossPct = Math.round((selectedMonster.hp / Math.max(1, selectedMonster.maxHp)) * 100);
           return (
-            <div
-              className={`pointer-events-auto w-80 rounded-xl border bg-slate-950/85 backdrop-blur-md px-3.5 py-2 shadow-xl ${
-                isWorldBoss
-                  ? 'border-rose-400/80 shadow-[0_0_24px_rgba(244,63,94,0.35)]'
-                  : isMiniBoss
-                    ? 'border-amber-400/70'
-                    : 'border-rose-500/50'
-              }`}
+            <RpgPanel
+              variant={isWorldBoss ? 'danger' : 'hud'}
+              corners={isWorldBoss || isMiniBoss}
+              className={`pointer-events-auto ${isWorldBoss ? 'w-96' : 'w-80'} px-3.5 py-2`}
             >
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {isWorldBoss && (
-                    <span className="rounded bg-rose-600 px-1.5 py-0.2 text-[9px] font-black text-white shrink-0">
-                      BOSS
+                    <span className="font-pixel rounded bg-rose-600 px-1.5 py-0.5 text-[8px] font-bold text-white shrink-0">
+                      {bossPct < 40 ? 'ENRAGE' : 'BOSS'}
                     </span>
                   )}
                   {isMiniBoss && (
-                    <span className="rounded bg-amber-400 px-1.5 py-0.2 text-[9px] font-black text-slate-950 shrink-0">
+                    <span className="font-pixel rounded bg-amber-400 px-1.5 py-0.5 text-[8px] font-bold text-slate-950 shrink-0">
                       MINI
                     </span>
                   )}
-                  <span className="font-black text-white truncate">{monDef.name}</span>
-                  <span className="text-[10px] text-slate-400 shrink-0">LV.{monDef.level}</span>
-                  {monDef.theme && (
-                    <span className="rounded bg-slate-800 px-1 py-0.2 text-[9px] text-cyan-300 shrink-0">
-                      {monDef.theme}
-                    </span>
-                  )}
+                  <span className="font-display font-bold text-amber-100 truncate">{monDef.name}</span>
+                  <span className="font-pixel text-[9px] text-[var(--ui-text-muted)] shrink-0">
+                    LV.{monDef.level}
+                  </span>
                   {selectedMonster.mutation !== 'none' && (
                     <span
-                      className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase shrink-0 ${
+                      className={`font-pixel rounded px-1.5 py-0.5 text-[8px] uppercase shrink-0 ${
                         MUTATION_BADGE_CLASS[selectedMonster.mutation]
                       }`}
                     >
@@ -269,23 +262,17 @@ export function HudOverlay({
                     </span>
                   )}
                 </div>
-                <span className="font-mono text-[11px] font-bold text-rose-200 shrink-0">
-                  {selectedMonster.hp.toLocaleString()} / {selectedMonster.maxHp.toLocaleString()}
+                <span className="font-pixel text-[9px] text-rose-200 shrink-0">
+                  {selectedMonster.hp.toLocaleString()}/{selectedMonster.maxHp.toLocaleString()}
                 </span>
               </div>
-              <div className="mt-1.5 h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-100 ${
-                    isWorldBoss
-                      ? 'bg-gradient-to-r from-rose-600 via-fuchsia-500 to-amber-400'
-                      : 'bg-gradient-to-r from-rose-600 to-amber-400'
-                  }`}
-                  style={{
-                    width: `${Math.min(100, Math.round((selectedMonster.hp / Math.max(1, selectedMonster.maxHp)) * 100))}%`,
-                  }}
-                />
-              </div>
-            </div>
+              <RpgBar
+                mode={isWorldBoss || isMiniBoss ? 'boss' : 'hp'}
+                size={isWorldBoss ? 'md' : 'sm'}
+                value={selectedMonster.hp}
+                max={Math.max(1, selectedMonster.maxHp)}
+              />
+            </RpgPanel>
           );
         })()}
       </div>
@@ -344,10 +331,10 @@ export function HudOverlay({
         locked={hudLocked}
         onChangeLayout={onUpdateHudLayout}
       >
-      <aside className="w-72 rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md p-3.5 shadow-xl">
+      <RpgPanel variant="hud" className="w-72 p-3.5">
         <div className="flex items-center gap-3">
           <div
-            className="rounded-xl p-1.5 border border-white/10 shrink-0"
+            className="rounded-xl p-1.5 border border-[var(--ui-border-gold-dark)] shrink-0"
             style={{ backgroundColor: `${job.palette.primary}30` }}
           >
             <PixelAvatar job={selfState.job} size={46} />
@@ -356,14 +343,14 @@ export function HudOverlay({
             <div className="flex items-center justify-between gap-1.5">
               <h2 className="text-sm font-black text-white truncate flex items-center gap-1">
                 {selfState.isGm && (
-                  <span className="rounded bg-amber-400 px-1 py-0.2 text-[9px] font-black text-slate-950 shrink-0">
+                  <span className="font-pixel rounded bg-amber-400 px-1 py-0.5 text-[8px] font-bold text-slate-950 shrink-0">
                     GM
                   </span>
                 )}
                 <span className="truncate">{selfState.name}</span>
               </h2>
               <div className="flex items-center gap-1 shrink-0">
-                <span className="rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                <span className="font-pixel rounded bg-amber-500/20 border border-[var(--ui-border-gold)] px-1.5 py-0.5 text-[9px] text-amber-200">
                   {selfState.gold.toLocaleString()} G
                 </span>
                 <button
@@ -376,12 +363,15 @@ export function HudOverlay({
                 </button>
               </div>
             </div>
-            <div className="text-[11px] text-cyan-300 truncate flex items-center gap-1">
-              <span className="rounded bg-cyan-500/20 border border-cyan-400/40 px-1 text-[9px] font-black text-cyan-200 shrink-0">
-                {isNovice ? 'ฝึกหัด' : `C${job.tier}`}
+            <div className="text-[11px] text-[var(--ui-accent)] truncate flex items-center gap-1">
+              <span className="font-pixel rounded bg-[var(--ui-accent-soft)] border border-[var(--ui-accent)]/50 px-1 text-[8px] text-white shrink-0">
+                {isNovice ? 'NV' : `C${job.tier}`}
               </span>
               <span className="truncate">
-                {isNovice ? job.nameTh : job.name} • LV {selfState.baseLevel}/{selfState.jobLevel}
+                {isNovice ? job.nameTh : job.name} •{' '}
+                <span className="font-pixel text-[9px]">
+                  LV.{selfState.baseLevel}/{selfState.jobLevel}
+                </span>
               </span>
             </div>
             {selfState.chaosAffix ? (
@@ -392,7 +382,7 @@ export function HudOverlay({
                 🎲 {AFFIXES[selfState.chaosAffix.affixId].name} ({selfState.chaosAffix.tier})
               </div>
             ) : (
-              <div className="text-[10px] text-slate-400 font-mono">
+              <div className="font-pixel text-[9px] text-[var(--ui-text-muted)]">
                 ASPD {selfState.derived.aspd} • CRIT {selfState.derived.crit}%
               </div>
             )}
@@ -400,48 +390,42 @@ export function HudOverlay({
         </div>
 
         <div className="mt-2.5 space-y-1.5">
-          <div>
-            <div className="flex justify-between text-[10px] font-bold">
-              <span className="text-emerald-300">HP</span>
-              <span className="font-mono text-slate-200">
-                {selfState.hp} / {selfState.derived.maxHp}
-              </span>
-            </div>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div className="h-full bg-emerald-500 transition-all" style={{ width: `${hpPct}%` }} />
-            </div>
-          </div>
-          <div>
-            <div className="flex justify-between text-[10px] font-bold">
-              <span className="text-sky-300">SP</span>
-              <span className="font-mono text-slate-200">
-                {selfState.sp} / {selfState.derived.maxSp}
-              </span>
-            </div>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div className="h-full bg-sky-500 transition-all" style={{ width: `${spPct}%` }} />
-            </div>
-          </div>
+          <RpgBar
+            mode="hp"
+            size="sm"
+            value={selfState.hp}
+            max={Math.max(1, selfState.derived.maxHp)}
+            label="HP"
+            valueText={`${selfState.hp}/${selfState.derived.maxHp}`}
+          />
+          <RpgBar
+            mode="sp"
+            size="sm"
+            value={selfState.sp}
+            max={Math.max(1, selfState.derived.maxSp)}
+            label="SP"
+            valueText={`${selfState.sp}/${selfState.derived.maxSp}`}
+          />
 
           <div className="grid grid-cols-2 gap-2 pt-0.5">
-            <div>
-              <div className="flex justify-between text-[9px] text-amber-200">
-                <span>Base EXP</span>
-                <span>{baseExpPct}%</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div className="h-full bg-amber-400 transition-all" style={{ width: `${baseExpPct}%` }} />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between text-[9px] text-cyan-200">
-                <span>Job EXP</span>
-                <span>{jobExpPct}%</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div className="h-full bg-cyan-400 transition-all" style={{ width: `${jobExpPct}%` }} />
-              </div>
-            </div>
+            <RpgBar
+              mode="exp"
+              size="xs"
+              accentColor="amber"
+              value={selfState.baseExp}
+              max={Math.max(1, selfState.baseExpToNext)}
+              label="Base EXP"
+              valueText={`${baseExpPct}%`}
+            />
+            <RpgBar
+              mode="exp"
+              size="xs"
+              accentColor="cyan"
+              value={selfState.jobExp}
+              max={Math.max(1, selfState.jobExpToNext)}
+              label="Job EXP"
+              valueText={`${jobExpPct}%`}
+            />
           </div>
         </div>
 
@@ -529,7 +513,7 @@ export function HudOverlay({
             {selfState.activeMount ? '🐎 ขี่อยู่' : '🐎 [R]'}
           </button>
         </div>
-      </aside>
+      </RpgPanel>
       </FloatingHudPanel>
       )}
 
@@ -544,9 +528,10 @@ export function HudOverlay({
         locked={hudLocked}
         onChangeLayout={onUpdateHudLayout}
       >
-        <div className="rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md px-3.5 py-2.5 shadow-xl flex items-center gap-2 flex-wrap justify-end">
+        <RpgPanel variant="hud" corners={false} className="px-3.5 py-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
           <div className="text-right">
-            <div className="text-xs font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300">
+            <div className="font-display text-xs font-black tracking-wider text-amber-200">
               {GAME_TITLE}
             </div>
             <div className="text-[11px] text-slate-300">
@@ -707,6 +692,7 @@ export function HudOverlay({
             ✕
           </button>
         </div>
+        </RpgPanel>
       </FloatingHudPanel>
       )}
 

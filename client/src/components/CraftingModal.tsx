@@ -12,6 +12,7 @@ import {
 import type { CraftRecipeId, SelfState } from '@game/shared';
 import { soundEngine } from '../lib/audio';
 import { requestWithAck, type GameClientSocket } from '../lib/socket';
+import { RpgPanel } from './ui';
 
 interface CraftingModalProps {
   readonly socket: GameClientSocket;
@@ -69,8 +70,10 @@ export function CraftingModal({ socket, selfState, onClose }: CraftingModalProps
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl border border-emerald-400/50 bg-slate-950/95 p-5 sm:p-6 shadow-[0_0_50px_rgba(52,211,153,0.2)]"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-4xl max-h-[90vh] flex flex-col p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
@@ -244,7 +247,7 @@ export function CraftingModal({ socket, selfState, onClose }: CraftingModalProps
             </div>
           </div>
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

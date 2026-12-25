@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { GAME_TITLE } from '@game/shared';
 import { supabase } from '../lib/supabase';
+import { RpgPanel } from './ui';
 
 export type KickedReason = 'duplicate_login' | 'banned' | 'server_shutdown' | null;
 
@@ -80,24 +81,6 @@ function ClockworkGearSvg({ className }: { readonly className: string }) {
       <line x1="50" y1="59" x2="50" y2="72" stroke="currentColor" strokeWidth="2.5" />
       <line x1="28" y1="50" x2="41" y2="50" stroke="currentColor" strokeWidth="2.5" />
       <line x1="59" y1="50" x2="72" y2="50" stroke="currentColor" strokeWidth="2.5" />
-    </svg>
-  );
-}
-
-function CornerOrnament({ flipX = false, flipY = false }: { readonly flipX?: boolean; readonly flipY?: boolean }) {
-  const transform = `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`;
-  return (
-    <svg
-      viewBox="0 0 28 28"
-      fill="none"
-      className="h-7 w-7 pointer-events-none select-none"
-      style={{ transform }}
-      aria-hidden="true"
-    >
-      <path d="M2 24V4a2 2 0 0 1 2-2h20" stroke="#f5d076" strokeWidth="2.5" strokeLinecap="square" />
-      <path d="M6 18V8a2 2 0 0 1 2-2h10" stroke="#b97f2a" strokeWidth="1.5" strokeLinecap="square" />
-      <rect x="3" y="3" width="4" height="4" fill="#ffe699" />
-      <circle cx="11" cy="11" r="1.6" fill="#22f2ff" />
     </svg>
   );
 }
@@ -388,34 +371,8 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
             aria-hidden="true"
           />
 
-          {/* Outer Brass Rim */}
-          <div className="relative rounded-2xl p-[2px] bg-gradient-to-b from-[#ffe28a] via-[#b87f29] to-[#6a4414] shadow-[0_20px_50px_rgba(0,0,0,0.8),0_0_32px_rgba(34,242,255,0.12)]">
-            {/* Inner Deep Outline & Clockwork Teal Surface */}
-            <section className="relative rounded-[14px] border border-[#241409] bg-gradient-to-b from-[#102837]/95 via-[#0a1b28]/96 to-[#0b1322]/98 backdrop-blur-md p-6 sm:p-7 overflow-hidden">
-              {/* Top Ornate Brass Trim Highlight */}
-              <div
-                className="pointer-events-none absolute inset-x-8 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#ffe596]/80 to-transparent"
-                aria-hidden="true"
-              />
-              {/* Bottom Cyan/Magenta Rift Trim */}
-              <div
-                className="pointer-events-none absolute inset-x-10 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-[#22f2ff]/60 via-50% to-transparent"
-                aria-hidden="true"
-              />
-
-              {/* 4 Ornate Steampunk Corner Brackets */}
-              <div className="absolute top-1.5 left-1.5">
-                <CornerOrnament />
-              </div>
-              <div className="absolute top-1.5 right-1.5">
-                <CornerOrnament flipX />
-              </div>
-              <div className="absolute bottom-1.5 left-1.5">
-                <CornerOrnament flipY />
-              </div>
-              <div className="absolute bottom-1.5 right-1.5">
-                <CornerOrnament flipX flipY />
-              </div>
+          {/* Unified HD-2D RpgPanel Login Card */}
+          <RpgPanel variant="modal" animate className="p-6 sm:p-7">
 
               {kickedReason && (
                 <div
@@ -663,8 +620,7 @@ export function AuthScreen({ kickedReason, onClearKicked, onAuthSuccess }: AuthS
               <p className="mt-5 text-center text-[11px] text-[#7d9ab0]">
                 เชื่อมต่ออย่างปลอดภัยด้วย Supabase Auth (Email & Google OAuth) • จำกัด 1 เซสชันต่อบัญชี
               </p>
-            </section>
-          </div>
+          </RpgPanel>
         </div>
       </div>
     </div>

@@ -17,7 +17,9 @@ import type {
   SelfState,
 } from '@game/shared';
 import { soundEngine } from '../lib/audio';
+import { getItemRarityTier } from '../lib/uiTheme';
 import type { GameClientSocket } from '../lib/socket';
+import { GameIcon, RarityFrame, RpgPanel } from './ui';
 import { PixelAvatar } from './PixelAvatar';
 
 interface InventoryPanelProps {
@@ -132,6 +134,7 @@ export function InventoryPanel({
   const renderPaperDollSlot = (slot: PaperDollSlotSpec) => {
     const entry = slot.entry;
     const def = entry ? ITEMS[entry.itemId] : null;
+    const rarity = entry ? getItemRarityTier(entry.itemId, entry.upgradeLevel) : 'common';
     return (
       <button
         key={slot.key}
@@ -145,26 +148,35 @@ export function InventoryPanel({
         onClick={() => {
           if (entry) handleToggleEquip(entry.itemId, true);
         }}
-        className={`rounded-xl border p-2 text-left transition flex flex-col justify-between min-h-[54px] ${
+        className={`rounded-xl border p-2 text-left transition flex items-center gap-2 min-h-[56px] ${
           entry && def
-            ? 'border-cyan-400/70 bg-cyan-950/35 hover:border-rose-400/70 hover:bg-rose-950/25 cursor-pointer'
+            ? 'border-[var(--ui-border-gold)]/75 bg-cyan-950/35 hover:border-rose-400/70 hover:bg-rose-950/25 cursor-pointer'
             : 'border-dashed border-slate-800 bg-slate-900/50 cursor-default'
         }`}
       >
-        <div className="flex items-center justify-between gap-1 text-[10px]">
-          <span className="font-bold text-slate-400">
-            {slot.icon} {slot.label}
-          </span>
-          {entry && entry.upgradeLevel > 0 && (
-            <span className="font-mono font-black text-amber-300">+{entry.upgradeLevel}</span>
-          )}
-        </div>
-        <div
-          className={`text-[11px] font-bold truncate mt-0.5 ${
-            def ? 'text-white' : 'text-slate-600 italic'
-          }`}
-        >
-          {def ? def.name : 'ว่าง'}
+        {entry ? (
+          <RarityFrame
+            rarity={rarity}
+            size="sm"
+            equipped
+            badgeBottomRight={entry.upgradeLevel > 0 ? `+${entry.upgradeLevel}` : undefined}
+          >
+            <GameIcon kind="item" id={entry.itemId} size={22} />
+          </RarityFrame>
+        ) : (
+          <div className="w-9 h-9 rounded-lg border border-dashed border-slate-700 bg-slate-950/70 flex items-center justify-center text-sm opacity-60 shrink-0">
+            {slot.icon}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-bold text-[var(--ui-text-muted)]">{slot.label}</div>
+          <div
+            className={`text-[11px] font-bold truncate mt-0.5 ${
+              def ? 'text-white' : 'text-slate-600 italic'
+            }`}
+          >
+            {def ? def.name : 'ว่าง'}
+          </div>
         </div>
       </button>
     );
@@ -175,8 +187,10 @@ export function InventoryPanel({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-4xl rounded-2xl border border-slate-700 bg-slate-950/95 p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col"
+      <RpgPanel
+        variant="modal"
+        animate
+        className="w-full max-w-4xl p-5 sm:p-6 max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
@@ -449,7 +463,7 @@ export function InventoryPanel({
             </div>
           )}
         </div>
-      </div>
+      </RpgPanel>
     </div>
   );
 }

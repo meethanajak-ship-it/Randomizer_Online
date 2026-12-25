@@ -118,6 +118,15 @@ interface TransientSkillEffect {
   readonly onUpdate: (t: number, dt: number) => void;
 }
 
+interface FootstepDustPuff {
+  readonly mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  readonly vx: number;
+  readonly vy: number;
+  readonly vz: number;
+  age: number;
+  readonly duration: number;
+}
+
 interface CastCircleVisual {
   readonly casterId: string;
   readonly group: THREE.Group;
@@ -149,12 +158,14 @@ export class VfxManager {
   private readonly sharedSkillDomeGeo: THREE.SphereGeometry;
   private readonly sharedSkillBeamGeo: THREE.BoxGeometry;
   private readonly sharedSparkGeo: THREE.OctahedronGeometry;
+  private readonly sharedDustGeo: THREE.BoxGeometry;
 
   private readonly pillars: LevelUpPillarEffect[] = [];
   private readonly telegraphs = new Map<string, BossTelegraphVisual>();
   private readonly explosions: BossExplosionEffect[] = [];
   private readonly skillEffects: TransientSkillEffect[] = [];
   private readonly castCircles = new Map<string, CastCircleVisual>();
+  private readonly dustPuffs: FootstepDustPuff[] = [];
   private clickMarkerAge = 99;
 
   constructor(scene: THREE.Scene) {
@@ -190,6 +201,35 @@ export class VfxManager {
     this.sharedSkillDomeGeo = new THREE.SphereGeometry(1.0, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2);
     this.sharedSkillBeamGeo = new THREE.BoxGeometry(0.24, 0.24, 1.0);
     this.sharedSparkGeo = new THREE.OctahedronGeometry(0.18, 0);
+    this.sharedDustGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+  }
+
+  /**
+   * Emits lightweight pixel footstep dust puffs beneath running characters.
+   */
+  spawnFootstepDust(x: number, z: number, color = '#e2d8c5'): void {
+    if (this.dustPuffs.length >= 44) return;
+    for (let i = 0; i < 2; i += 1) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.sharedDustGeo, mat);
+      const jitterX = (Math.random() - 0.5) * 0.35;
+      const jitterZ = (Math.random() - 0.5) * 0.35;
+      mesh.position.set(x + jitterX, 0.1, z + jitterZ);
+      this.scene.add(mesh);
+      this.dustPuffs.push({
+        mesh,
+        vx: (Math.random() - 0.5) * 0.9,
+        vy: 0.75 + Math.random() * 0.55,
+        vz: (Math.random() - 0.5) * 0.9,
+        age: 0,
+        duration: 0.36 + Math.random() * 0.14,
+      });
+    }
   }
 
   private makeAddMat(color: string, opacity: number): THREE.MeshBasicMaterial {
@@ -1042,6 +1082,25 @@ export class VfxManager {
       ex.pillarMesh.scale.set(pillarXZ, Math.max(0.2, 1.15 - t * 0.6), pillarXZ);
       ex.pillarMat.opacity = Math.max(0, (1 - t) * 0.72);
     }
+
+    for (let i = this.dustPuffs.length - 1; i >= 0; i -= 1) {
+      const puff = this.dustPuffs[i];
+      if (!puff) continue;
+      puff.age += dt;
+      if (puff.age >= puff.duration) {
+        this.scene.remove(puff.mesh);
+        puff.mesh.material.dispose();
+        this.dustPuffs.splice(i, 1);
+        continue;
+      }
+      const t = puff.age / puff.duration;
+      puff.mesh.position.x += puff.vx * dt;
+      puff.mesh.position.y += puff.vy * (1 - t * 0.7) * dt;
+      puff.mesh.position.z += puff.vz * dt;
+      const sc = 0.75 + t * 0.85;
+      puff.mesh.scale.set(sc, sc, sc);
+      puff.mesh.material.opacity = Math.max(0, (1 - t) * 0.58);
+    }
   }
 
   dispose(): void {
@@ -1083,6 +1142,12 @@ export class VfxManager {
     }
     this.explosions.length = 0;
 
+    for (const puff of this.dustPuffs) {
+      this.scene.remove(puff.mesh);
+      puff.mesh.material.dispose();
+    }
+    this.dustPuffs.length = 0;
+
     this.sharedPillarOuterGeo.dispose();
     this.sharedPillarInnerGeo.dispose();
     this.sharedPillarRingGeo.dispose();
@@ -1099,5 +1164,6 @@ export class VfxManager {
     this.sharedSkillDomeGeo.dispose();
     this.sharedSkillBeamGeo.dispose();
     this.sharedSparkGeo.dispose();
+    this.sharedDustGeo.dispose();
   }
 }

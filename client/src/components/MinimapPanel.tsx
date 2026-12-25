@@ -14,6 +14,7 @@ import type {
   Vec2,
 } from '@game/shared';
 import { soundEngine } from '../lib/audio';
+import { RpgPanel } from './ui';
 
 export interface MinimapPlayerDot {
   readonly id: string;
@@ -78,17 +79,17 @@ export function MinimapPanel({
   const selfPct = toPct(data.selfPos.x, data.selfPos.z);
 
   return (
-    <aside className="w-48 sm:w-52 rounded-2xl border border-cyan-500/45 bg-slate-950/85 backdrop-blur-md p-2.5 shadow-2xl">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-1 pb-1.5 mb-1.5 border-b border-slate-800/90">
+    <RpgPanel variant="hud" className="w-48 sm:w-52 p-2.5">
+      {/* Antique Compass / Radar Header */}
+      <div className="flex items-center justify-between gap-1 pb-1.5 mb-1.5 border-b border-[var(--ui-border-gold-dark)]/75">
         <div className="min-w-0">
-          <div className="text-[11px] font-black text-cyan-300 truncate">
+          <div className="font-display text-[11px] font-bold text-amber-200 truncate">
             🧭 {mapDef.nameTh ?? mapDef.name}
           </div>
-          <div className="font-mono text-[9px] text-slate-400">
+          <div className="font-pixel text-[9px] text-[var(--ui-text-muted)]">
             X:{Math.round(data.selfPos.x)} Z:{Math.round(data.selfPos.z)}
             {data.stalls.length > 0 && (
-              <span className="ml-1.5 text-amber-300 font-bold">🏪{data.stalls.length}</span>
+              <span className="ml-1.5 text-amber-300">🏪{data.stalls.length}</span>
             )}
           </div>
         </div>
@@ -97,7 +98,7 @@ export function MinimapPanel({
             type="button"
             onClick={onOpenWorldMap}
             title="เปิดแผนที่โลก [M]"
-            className="rounded-md border border-amber-400/55 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+            className="rounded-md border border-[var(--ui-border-gold)] bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer"
           >
             🗺️ โลก
           </button>
@@ -106,7 +107,7 @@ export function MinimapPanel({
               type="button"
               title="ซ่อนมินิแมป"
               onClick={onHide}
-              className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              className="rounded px-1 py-0.5 text-[10px] font-bold text-[var(--ui-text-muted)] hover:bg-slate-800 hover:text-white cursor-pointer"
             >
               ✕
             </button>
@@ -114,7 +115,7 @@ export function MinimapPanel({
         </div>
       </div>
 
-      {/* Live Radar Map Area */}
+      {/* Live Antique Compass Radar Area */}
       <div
         role="button"
         tabIndex={0}
@@ -131,19 +132,19 @@ export function MinimapPanel({
         onKeyDown={(e) => {
           if (e.key === 'Enter') onOpenWorldMap();
         }}
-        className={`relative h-36 w-full rounded-xl border overflow-hidden cursor-crosshair ${
+        className={`relative h-36 w-full rounded-xl border-2 overflow-hidden cursor-crosshair shadow-[inset_0_0_22px_rgba(0,0,0,0.85)] ${
           mapDef.safeZone
-            ? 'border-emerald-500/40 bg-[radial-gradient(ellipse_at_center,rgba(14,45,42,0.92)_0%,rgba(6,16,22,0.98)_85%)]'
-            : 'border-slate-700/90 bg-[radial-gradient(ellipse_at_center,rgba(20,30,52,0.92)_0%,rgba(7,11,22,0.98)_85%)]'
+            ? 'border-emerald-400/55 bg-[radial-gradient(ellipse_at_center,rgba(14,45,42,0.92)_0%,rgba(5,12,18,0.98)_85%)]'
+            : 'border-[var(--ui-border-gold-dark)] bg-[radial-gradient(ellipse_at_center,rgba(18,30,52,0.92)_0%,rgba(6,10,20,0.98)_85%)]'
         }`}
       >
-        {/* Subtle Grid */}
+        {/* Subtle Antique Radar Rings & Crosshair */}
         <div
           className="pointer-events-none absolute inset-0 opacity-20"
           style={{
             backgroundImage:
-              'linear-gradient(to right, rgba(148,163,184,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.35) 1px, transparent 1px)',
-            backgroundSize: '24px 24px',
+              'radial-gradient(circle at center, transparent 28%, rgba(212,166,82,0.45) 29%, transparent 30%, transparent 62%, rgba(212,166,82,0.35) 63%, transparent 64%), linear-gradient(to right, rgba(148,163,184,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.28) 1px, transparent 1px)',
+            backgroundSize: '100% 100%, 24px 24px, 24px 24px',
           }}
         />
 
@@ -153,11 +154,17 @@ export function MinimapPanel({
         )}
 
         {/* Compass Letters */}
-        <span className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 text-[8px] font-black text-cyan-300/75">
+        <span className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 font-display text-[9px] font-black text-amber-300/90">
           N
         </span>
-        <span className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[8px] font-black text-slate-400/75">
+        <span className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 font-display text-[8px] font-bold text-slate-400/80">
           S
+        </span>
+        <span className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 font-display text-[8px] font-bold text-slate-500/75">
+          W
+        </span>
+        <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 font-display text-[8px] font-bold text-slate-500/75">
+          E
         </span>
 
         {/* Monsters & Bosses */}
@@ -293,6 +300,6 @@ export function MinimapPanel({
           มอน
         </span>
       </div>
-    </aside>
+    </RpgPanel>
   );
 }

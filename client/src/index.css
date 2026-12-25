@@ -1,8 +1,105 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   RANDOMIZER ONLINE — Unified HD-2D UI Theme Tokens & Typography
+   Synced automatically to 3D scene Day/Night & Chaos Field Shift via
+   data-time, data-field-event, and data-ui-fx attributes (zero per-frame state).
+   ========================================================================== */
+
+:root {
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-pixel: 'Silkscreen', ui-monospace, SFMono-Regular, monospace;
+  --font-thai: 'IBM Plex Sans Thai', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Default HD-2D Octopath × Chaos Multiverse palette (Day / Normal) */
+  --ui-bg: rgba(11, 21, 35, 0.84);
+  --ui-bg-elevated: rgba(8, 16, 28, 0.94);
+  --ui-bg-inset: rgba(5, 11, 20, 0.9);
+  --ui-border-gold: #d4a652;
+  --ui-border-gold-dark: #6b4b19;
+  --ui-accent: #38f6ff;
+  --ui-accent-soft: rgba(56, 246, 255, 0.2);
+  --ui-glow: rgba(56, 246, 255, 0.32);
+  --ui-text-main: #f3f6fb;
+  --ui-text-muted: #9eb3c9;
+  --ui-backdrop-blur: 10px;
+  --ui-shimmer-play: running;
+}
+
+/* Day / Night scene lighting sync */
+[data-time="day"] {
+  --ui-bg: rgba(13, 25, 41, 0.82);
+  --ui-bg-elevated: rgba(10, 19, 33, 0.93);
+  --ui-border-gold: #deb05a;
+  --ui-accent: #38e8ff;
+  --ui-glow: rgba(56, 232, 255, 0.28);
+}
+
+[data-time="night"] {
+  --ui-bg: rgba(8, 11, 24, 0.88);
+  --ui-bg-elevated: rgba(6, 9, 20, 0.96);
+  --ui-border-gold: #c9943d;
+  --ui-accent: #e879f9;
+  --ui-accent-soft: rgba(232, 121, 249, 0.22);
+  --ui-glow: rgba(217, 70, 239, 0.42);
+}
+
+/* Chaos Field Shift live accent sync */
+[data-field-event="blood_moon"] {
+  --ui-accent: #ff4d6d;
+  --ui-accent-soft: rgba(255, 77, 109, 0.24);
+  --ui-glow: rgba(255, 77, 109, 0.46);
+  --ui-border-gold: #d97757;
+}
+
+[data-field-event="gold_rush"] {
+  --ui-accent: #fde047;
+  --ui-accent-soft: rgba(253, 224, 71, 0.24);
+  --ui-glow: rgba(250, 204, 21, 0.48);
+  --ui-border-gold: #f6c959;
+}
+
+[data-field-event="cyber_overclock"] {
+  --ui-accent: #22f2ff;
+  --ui-accent-soft: rgba(34, 242, 255, 0.25);
+  --ui-glow: rgba(34, 242, 255, 0.5);
+}
+
+[data-field-event="crit_storm"] {
+  --ui-accent: #d946ef;
+  --ui-accent-soft: rgba(217, 70, 239, 0.25);
+  --ui-glow: rgba(217, 70, 239, 0.5);
+}
+
+[data-field-event="pixel_peace"] {
+  --ui-accent: #34d399;
+  --ui-accent-soft: rgba(52, 211, 153, 0.22);
+  --ui-glow: rgba(52, 211, 153, 0.4);
+}
+
+/* Graphics Settings UI FX binding (Low / Medium / High) */
+[data-ui-fx="low"] {
+  --ui-bg: rgba(10, 16, 28, 0.94);
+  --ui-bg-elevated: rgba(8, 13, 24, 0.97);
+  --ui-backdrop-blur: 0px;
+  --ui-glow: transparent;
+  --ui-shimmer-play: paused;
+}
+
+[data-ui-fx="medium"] {
+  --ui-backdrop-blur: 5px;
+  --ui-shimmer-play: running;
+}
+
+[data-ui-fx="high"] {
+  --ui-backdrop-blur: 10px;
+  --ui-shimmer-play: running;
+}
+
 @layer base {
   body {
     min-height: 100vh;
+    font-family: var(--font-thai);
     background-color: #070611;
     background-image:
       radial-gradient(circle at 18% 15%, rgba(168, 85, 247, 0.2), transparent 40%),
@@ -14,23 +111,107 @@
   }
 }
 
+.font-display {
+  font-family: var(--font-display), var(--font-thai);
+}
+
+.font-pixel {
+  font-family: var(--font-pixel);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.font-thai {
+  font-family: var(--font-thai);
+}
+
 .pixelated {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
+.rpg-panel-surface {
+  background: var(--ui-bg);
+  backdrop-filter: blur(var(--ui-backdrop-blur));
+  -webkit-backdrop-filter: blur(var(--ui-backdrop-blur));
+  color: var(--ui-text-main);
+  transition: border-color 350ms ease, box-shadow 350ms ease, background-color 350ms ease;
+}
+
+.rpg-panel-elevated {
+  background: var(--ui-bg-elevated);
+  backdrop-filter: blur(var(--ui-backdrop-blur));
+  -webkit-backdrop-filter: blur(var(--ui-backdrop-blur));
+  color: var(--ui-text-main);
+}
+
+@keyframes ro-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ro-panel-enter {
+  animation: ro-panel-enter 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ro-legendary-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-24deg);
+  }
+}
+
+.ro-legendary-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 248, 196, 0.55) 50%,
+    transparent 100%
+  );
+  animation: ro-legendary-shimmer 2.6s ease-in-out infinite;
+  animation-play-state: var(--ui-shimmer-play);
+  pointer-events: none;
+}
+
+@keyframes ro-boss-enrage {
+  0%,
+  100% {
+    box-shadow: 0 0 14px rgba(244, 63, 94, 0.5), inset 0 0 8px rgba(251, 191, 36, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 28px rgba(244, 63, 94, 0.9), inset 0 0 14px rgba(251, 191, 36, 0.55);
+  }
+}
+
+.ro-boss-enrage {
+  animation: ro-boss-enrage 0.85s ease-in-out infinite;
+  animation-play-state: var(--ui-shimmer-play);
+}
+
 @keyframes float-damage {
   0% {
     opacity: 0;
-    transform: translate(-50%, 0) scale(0.8);
+    transform: translate(-50%, 0) scale(0.75);
   }
   18% {
     opacity: 1;
-    transform: translate(-50%, -14px) scale(1.12);
+    transform: translate(-50%, -14px) scale(1.14);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -54px) scale(0.95);
+    transform: translate(-50%, -56px) scale(0.95);
   }
 }
 

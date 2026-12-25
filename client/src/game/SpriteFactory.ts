@@ -36,11 +36,16 @@ interface JobSpriteSet {
   idle: THREE.Texture;
   walkA: THREE.Texture;
   walkB: THREE.Texture;
+  emissiveIdle: THREE.Texture;
+  emissiveWalkA: THREE.Texture;
+  emissiveWalkB: THREE.Texture;
 }
 
 interface MonsterSpriteSet {
   idle: THREE.Texture;
   move: THREE.Texture;
+  emissiveIdle: THREE.Texture;
+  emissiveMove: THREE.Texture;
 }
 
 /**
@@ -1009,6 +1014,33 @@ function renderGrid(
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = false;
 
+    const isSolid = (gx: number, gy: number): boolean => {
+      if (gy < 0 || gy >= grid.length) return false;
+      const r = grid[gy];
+      if (!r || gx < 0 || gx >= r.length) return false;
+      const ch = r[gx];
+      return Boolean(ch && ch !== '.');
+    };
+
+    // Pass 1: 1px crisp dark silhouette outline around solid sprite cells
+    ctx.fillStyle = '#090b12';
+    for (let y = 0; y < grid.length; y += 1) {
+      const row = grid[y];
+      if (!row) continue;
+      for (let x = 0; x < row.length; x += 1) {
+        if (isSolid(x, y)) continue;
+        if (
+          isSolid(x - 1, y) ||
+          isSolid(x + 1, y) ||
+          isSolid(x, y - 1) ||
+          isSolid(x, y + 1)
+        ) {
+          ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, PIXEL_SCALE, PIXEL_SCALE);
+        }
+      }
+    }
+
+    // Pass 2: Main pixel art body
     for (let y = 0; y < grid.length; y += 1) {
       const row = grid[y];
       if (!row) continue;
@@ -1024,6 +1056,44 @@ function renderGrid(
 
     if (tier !== undefined) {
       drawTierOverlay(ctx, tier, palette.accent);
+    }
+  }
+
+  return configureHd2dTexture(new THREE.CanvasTexture(canvas));
+}
+
+/**
+ * Generates a selective emissiveMap texture containing ONLY glowing accent/eye/visor
+ * pixels ('A' and 'W') so Selective Bloom lights up neon visors, laser blades, and
+ * glowing monster eyes without washing out the rest of the sprite.
+ */
+function renderEmissiveGrid(
+  grid: readonly string[],
+  accentColor: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = GRID_SIZE * PIXEL_SCALE;
+  canvas.height = GRID_SIZE * PIXEL_SCALE;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    for (let y = 0; y < grid.length; y += 1) {
+      const row = grid[y];
+      if (!row) continue;
+      for (let x = 0; x < row.length; x += 1) {
+        const code = row[x];
+        if (code === 'A') {
+          ctx.fillStyle = accentColor;
+          ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, PIXEL_SCALE, PIXEL_SCALE);
+        } else if (code === 'W') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x * PIXEL_SCALE, y * PIXEL_SCALE, PIXEL_SCALE, PIXEL_SCALE);
+        }
+      }
     }
   }
 
@@ -1562,10 +1632,15 @@ export class SpriteFactory {
       const jobDef = JOBS[jobId];
       const idleGrid = FAMILY_IDLE_GRIDS[jobDef.family];
       const pal = jobDef.palette;
+      const walkAGrid = buildWalkGrid(idleGrid, 'A');
+      const walkBGrid = buildWalkGrid(idleGrid, 'B');
       const set: JobSpriteSet = {
         idle: renderGrid(idleGrid, pal, true, jobDef.tier),
-        walkA: renderGrid(buildWalkGrid(idleGrid, 'A'), pal, true, jobDef.tier),
-        walkB: renderGrid(buildWalkGrid(idleGrid, 'B'), pal, true, jobDef.tier),
+        walkA: renderGrid(walkAGrid, pal, true, jobDef.tier),
+        walkB: renderGrid(walkBGrid, pal, true, jobDef.tier),
+        emissiveIdle: renderEmissiveGrid(idleGrid, pal.accent),
+        emissiveWalkA: renderEmissiveGrid(walkAGrid, pal.accent),
+        emissiveWalkB: renderEmissiveGrid(walkBGrid, pal.accent),
       };
       jobMap[jobId] = set;
 
@@ -1622,6 +1697,8 @@ export class SpriteFactory {
     const set: MonsterSpriteSet = {
       idle: renderGrid(frames.idle, monDef.palette, false, tierOverlay),
       move: renderGrid(frames.move, monDef.palette, false, tierOverlay),
+      emissiveIdle: renderEmissiveGrid(frames.idle, monDef.palette.accent),
+      emissiveMove: renderEmissiveGrid(frames.move, monDef.palette.accent),
     };
     this.monsters.set(monsterId, set);
 
@@ -1639,6 +1716,13 @@ export class SpriteFactory {
 
   getJobTexture(job: JobId, frame: JobSpriteFrame): THREE.Texture {
     return this.jobs[job][frame];
+  }
+
+  getJobEmissiveTexture(job: JobId, frame: JobSpriteFrame): THREE.Texture {
+    const set = this.jobs[job];
+    if (frame === 'walkA') return set.emissiveWalkA;
+    if (frame === 'walkB') return set.emissiveWalkB;
+    return set.emissiveIdle;
   }
 
   /**
@@ -1683,6 +1767,11 @@ export class SpriteFactory {
     return this.getOrBuildMonsterSet(monsterId)[frame];
   }
 
+  getMonsterEmissiveTexture(monsterId: MonsterId, frame: MonsterSpriteFrame): THREE.Texture {
+    const set = this.getOrBuildMonsterSet(monsterId);
+    return frame === 'move' ? set.emissiveMove : set.emissiveIdle;
+  }
+
   getNpcTexture(npcId: NpcId): THREE.Texture {
     return this.npcs[npcId];
   }
@@ -1700,10 +1789,15 @@ export class SpriteFactory {
       this.jobs[jobId].idle.dispose();
       this.jobs[jobId].walkA.dispose();
       this.jobs[jobId].walkB.dispose();
+      this.jobs[jobId].emissiveIdle.dispose();
+      this.jobs[jobId].emissiveWalkA.dispose();
+      this.jobs[jobId].emissiveWalkB.dispose();
     }
     for (const set of this.monsters.values()) {
       set.idle.dispose();
       set.move.dispose();
+      set.emissiveIdle.dispose();
+      set.emissiveMove.dispose();
     }
     this.monsters.clear();
     for (const npcId of NPC_IDS) {

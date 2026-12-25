@@ -49,6 +49,8 @@ import type {
   MutationType,
   PartyState,
   PlayerSnapshot,
+  QuestId,
+  QuestProgressMap,
   SelfState,
   SellJunkResult,
   SkillId,
@@ -67,6 +69,7 @@ import { FieldEventManager } from './fieldEventManager.js';
 import { LootManager } from './lootManager.js';
 import { MonsterManager } from './monsterManager.js';
 import { PartyManager } from './partyManager.js';
+import { QuestService } from './questService.js';
 import { ShopService } from './shopService.js';
 import type {
   ChatResult,
@@ -95,6 +98,7 @@ export class GameLoop {
   private readonly fieldEventManager: FieldEventManager;
   private readonly chaosDiceService = new ChaosDiceService();
   private readonly shopService = new ShopService();
+  private readonly questService = new QuestService();
   private readonly partyManager: PartyManager;
   private readonly ctx: WorldContext;
 
@@ -135,6 +139,8 @@ export class GameLoop {
       announce: (kind, message, at) => this.announce(kind, message, at),
       getPartyMembersInRange: (player, origin) =>
         this.partyManager.getPartyMembersInRange(this.ctx, player, origin),
+      onQuestMonsterKilled: (recipients, monsterId) =>
+        this.questService.onMonsterKilled(this.ctx, recipients, monsterId),
     };
   }
 
@@ -231,6 +237,14 @@ export class GameLoop {
     return { weapon, armor, maxUpgrade };
   }
 
+  private cloneQuestProgress(map: QuestProgressMap): QuestProgressMap {
+    const out: QuestProgressMap = {};
+    for (const [k, v] of Object.entries(map)) {
+      if (v) out[k as QuestId] = { ...v };
+    }
+    return out;
+  }
+
   toSelfState(player: WorldPlayer): SelfState {
     return {
       characterId: player.characterId,
@@ -247,6 +261,7 @@ export class GameLoop {
       statusPoints: player.statusPoints,
       skillPoints: player.skillPoints,
       skillLevels: { ...player.skillLevels },
+      questProgress: this.cloneQuestProgress(player.questProgress),
       stats: { ...player.stats },
       derived: player.derived,
       hp: player.hp,
@@ -271,6 +286,7 @@ export class GameLoop {
       statusPoints: player.statusPoints,
       skillPoints: player.skillPoints,
       skillLevels: { ...player.skillLevels },
+      questProgress: this.cloneQuestProgress(player.questProgress),
       stats: { ...player.stats },
       hp: player.hp,
       sp: player.sp,
@@ -306,6 +322,7 @@ export class GameLoop {
       statusPoints: selfState.statusPoints,
       skillPoints: selfState.skillPoints,
       skillLevels: { ...selfState.skillLevels },
+      questProgress: this.cloneQuestProgress(selfState.questProgress ?? {}),
       isGm: selfState.isGm,
       stats: { ...selfState.stats },
       derived: selfState.derived,
@@ -590,6 +607,18 @@ export class GameLoop {
     const state = this.toSelfState(player);
     this.callbacks.onSelfUpdate?.(player.socketId, state);
     return { ok: true, data: state };
+  }
+
+  acceptQuest(characterId: string, questId: QuestId): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.questService.acceptQuest(this.ctx, player, questId);
+  }
+
+  claimQuestReward(characterId: string, questId: QuestId): AckResult<SelfState> {
+    const player = this.players.get(characterId);
+    if (!player) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return this.questService.claimQuestReward(this.ctx, player, questId);
   }
 
   forceFieldEvent(eventId: FieldEventId, now: number = Date.now()): FieldState {

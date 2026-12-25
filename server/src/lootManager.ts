@@ -117,6 +117,7 @@ export class LootManager {
     const monDef = MONSTERS[monster.monsterId];
     const currentField = ctx.getFieldState().current;
     const recipients = ctx.getPartyMembersInRange(killer, monster);
+    ctx.onQuestMonsterKilled?.(recipients, monster.monsterId);
     const basePool = computeExpReward(monDef, monster.mutation, currentField, 0);
     const shared = computePartyExpShare(basePool.base, basePool.job, recipients.length);
 

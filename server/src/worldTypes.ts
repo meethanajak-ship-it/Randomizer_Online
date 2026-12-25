@@ -28,6 +28,7 @@ import type {
   NoticeCode,
   PartyInviteEvent,
   PartyState,
+  QuestProgressMap,
   SelfState,
   SkillId,
   SkillLevels,
@@ -111,6 +112,7 @@ export interface WorldPlayer {
   statusPoints: number;
   skillPoints: number;
   skillLevels: SkillLevels;
+  questProgress: QuestProgressMap;
   isGm: boolean;
   stats: Stats;
   derived: DerivedStats;
@@ -146,6 +148,7 @@ export type SaveReason =
   | 'shop'
   | 'skill_up'
   | 'hotbar'
+  | 'quest'
   | 'warp'
   | 'respawn'
   | 'disconnect';
@@ -186,4 +189,5 @@ export interface WorldContext {
   toPersistPayload: (player: WorldPlayer) => CharacterPersistPayload;
   announce: (kind: WorldAnnouncement['kind'], message: string, now?: number) => void;
   getPartyMembersInRange: (player: WorldPlayer, origin: Vec2) => WorldPlayer[];
+  onQuestMonsterKilled?: (recipients: readonly WorldPlayer[], monsterId: MonsterId) => void;
 }

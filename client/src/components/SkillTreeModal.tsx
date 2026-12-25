@@ -2,10 +2,12 @@ import { useState } from 'react';
 import {
   HOTBAR_SLOT_COUNT,
   JOBS,
+  JOB_SKILLS,
   JOB_SKILL_TREE,
   MODIFIER_KEYS,
   SKILLS,
   SKILL_TREE_NODES,
+  getActiveSkillLevel,
   getSkillNodeLevel,
   skillCooldownForLevel,
   skillPowerMultiplierForLevel,
@@ -67,6 +69,8 @@ export function SkillTreeModal({
 
   const jobDef = JOBS[selfState.job];
   const nodeIds = JOB_SKILL_TREE[selfState.job];
+  const activeSkills = JOB_SKILLS[selfState.job];
+  const masteryLevel = getActiveSkillLevel(selfState.job, selfState.skillLevels);
 
   const handleUpgrade = async (nodeId: SkillTreeNodeId): Promise<void> => {
     if (busyNode !== null) return;
@@ -91,7 +95,7 @@ export function SkillTreeModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl rounded-2xl border border-cyan-500/40 bg-slate-950/95 p-5 shadow-[0_0_50px_rgba(6,182,212,0.22)]">
+      <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-cyan-500/40 bg-slate-950/95 p-5 shadow-[0_0_50px_rgba(6,182,212,0.22)]">
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <h2 className="text-lg font-black text-white flex items-center gap-2">
@@ -234,6 +238,73 @@ export function SkillTreeModal({
               </div>
             );
           })}
+        </div>
+
+        {/* All 4 Active Job Skills with 1-Click Hotbar 1-9 Assignment */}
+        <div className="mt-5 border-t border-slate-800 pt-4">
+          <div className="flex items-center justify-between mb-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-fuchsia-300">
+              ⚔️ สกิลใช้งานทั้งหมดของ {jobDef.name} ({activeSkills.length} สกิล • Mastery LV.{masteryLevel})
+            </h3>
+            <span className="text-[10px] text-slate-400">เลือกใส่ลงช่องคีย์ลัด 1–9 ได้ทันที</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {activeSkills.map((skillId) => {
+              const sk = SKILLS[skillId];
+              const cdSec = (skillCooldownForLevel(sk.cooldownMs, masteryLevel) / 1000).toFixed(1);
+              return (
+                <div
+                  key={skillId}
+                  className="rounded-xl border border-slate-800 bg-slate-900/75 p-3 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-black text-white truncate">
+                        {sk.name}{' '}
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          ({sk.nameTh})
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10px] text-sky-300 shrink-0">
+                        SP {sk.spCost} • CD {cdSec}s
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">{sk.description}</p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-emerald-300">
+                      {sk.kind === 'heal'
+                        ? 'ฟื้นฟู HP'
+                        : sk.aoeRadius
+                          ? `AoE รัศมี ${sk.aoeRadius}m`
+                          : sk.hits > 1
+                            ? `โจมตี ${sk.hits} ฮิต`
+                            : 'เป้าหมายเดี่ยว'}
+                    </span>
+                    <select
+                      aria-label={`ใส่สกิล ${sk.name} ลงช่องคีย์ลัด`}
+                      value=""
+                      onChange={(e) => {
+                        const idx = Number.parseInt(e.target.value, 10);
+                        if (!Number.isNaN(idx)) {
+                          onSetHotbarSlot(idx, { kind: 'skill', skillId });
+                          setFeedback(`ใส่สกิล ${sk.name} ลงช่อง [${idx + 1}] แล้ว`);
+                        }
+                      }}
+                      className="rounded-lg border border-fuchsia-400/45 bg-slate-950 px-2 py-1 text-[10px] font-bold text-fuchsia-200 cursor-pointer"
+                    >
+                      <option value="">ใส่ช่อง 1–9</option>
+                      {Array.from({ length: HOTBAR_SLOT_COUNT }, (_, i) => (
+                        <option key={i} value={i}>
+                          ใส่ช่อง [{i + 1}]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

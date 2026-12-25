@@ -319,80 +319,96 @@ export class CombatManager {
 
     player.sp -= skill.spCost;
     player.skillCooldowns[skillId] = now + effectiveCooldownMs;
-    const monDef = MONSTERS[monster.monsterId];
     const scaledDamageMultiplier = skillPowerMultiplierForLevel(
       skill.damageMultiplier,
       activeSkillLevel,
     );
 
-    for (let h = 0; h < skill.hits; h += 1) {
-      if (monster.hp <= 0) break;
-      const spreadX = skill.hits > 1 ? (h - (skill.hits - 1) / 2) * 0.45 : 0;
-      const spreadZ = skill.hits > 1 ? (h % 2 === 0 ? -0.15 : 0.15) : 0;
+    // Collect single target or all living monsters inside AoE radius
+    const targets: WorldMonster[] = [monster];
+    if (skill.aoeRadius !== undefined && skill.aoeRadius > 0) {
+      const origin = skill.range <= 3.5 ? player : monster;
+      for (const candidate of ctx.monsters.values()) {
+        if (candidate.id === monster.id || candidate.state === 'dead' || candidate.hp <= 0) {
+          continue;
+        }
+        if (distance2D(origin, candidate) <= skill.aoeRadius) {
+          targets.push(candidate);
+        }
+      }
+    }
 
-      if (skill.kind === 'magic') {
-        const raw = calcMagicDamage(
-          {
-            matk: player.derived.matk,
-            defenderMdef: monDef.mdef,
-            skillMultiplier: scaledDamageMultiplier,
-          },
-          ctx.rng,
-        );
-        const finalDamage = applyResistance(raw, 'magic', monster.resist);
-        this.applyDamageToMonster(ctx, player, monster, finalDamage, now);
-        ctx.callbacks.onDamage?.(ctx.mapId, {
-          sourceId: player.characterId,
-          targetId: monster.id,
-          targetKind: 'monster',
-          amount: finalDamage,
-          crit: false,
-          miss: false,
-          heal: false,
-          skillId,
-          x: monster.x + spreadX,
-          z: monster.z + spreadZ,
-        });
-      } else {
-        const crit = rollCrit(player.derived.crit, ctx.rng);
-        const hit = crit || rollHit(player.derived.hit, monDef.flee, ctx.rng);
-        if (!hit) {
-          ctx.callbacks.onDamage?.(ctx.mapId, {
-            sourceId: player.characterId,
-            targetId: monster.id,
-            targetKind: 'monster',
-            amount: 0,
-            crit: false,
-            miss: true,
-            heal: false,
-            skillId,
-            x: monster.x + spreadX,
-            z: monster.z + spreadZ,
-          });
-        } else {
-          const raw = calcPhysicalDamage(
+    for (const hitTarget of targets) {
+      const monDef = MONSTERS[hitTarget.monsterId];
+      for (let h = 0; h < skill.hits; h += 1) {
+        if (hitTarget.hp <= 0) break;
+        const spreadX = skill.hits > 1 ? (h - (skill.hits - 1) / 2) * 0.45 : 0;
+        const spreadZ = skill.hits > 1 ? (h % 2 === 0 ? -0.15 : 0.15) : 0;
+
+        if (skill.kind === 'magic') {
+          const raw = calcMagicDamage(
             {
-              atk: player.derived.atk,
-              defenderDef: monDef.def,
+              matk: player.derived.matk,
+              defenderMdef: monDef.mdef,
               skillMultiplier: scaledDamageMultiplier,
-              crit,
             },
             ctx.rng,
           );
-          const finalDamage = applyResistance(raw, 'physical', monster.resist);
-          this.applyDamageToMonster(ctx, player, monster, finalDamage, now);
+          const finalDamage = applyResistance(raw, 'magic', hitTarget.resist);
+          this.applyDamageToMonster(ctx, player, hitTarget, finalDamage, now);
           ctx.callbacks.onDamage?.(ctx.mapId, {
             sourceId: player.characterId,
-            targetId: monster.id,
+            targetId: hitTarget.id,
             targetKind: 'monster',
             amount: finalDamage,
-            crit,
+            crit: false,
             miss: false,
             heal: false,
             skillId,
-            x: monster.x + spreadX,
-            z: monster.z + spreadZ,
+            x: hitTarget.x + spreadX,
+            z: hitTarget.z + spreadZ,
           });
+        } else {
+          const crit = rollCrit(player.derived.crit, ctx.rng);
+          const hit = crit || rollHit(player.derived.hit, monDef.flee, ctx.rng);
+          if (!hit) {
+            ctx.callbacks.onDamage?.(ctx.mapId, {
+              sourceId: player.characterId,
+              targetId: hitTarget.id,
+              targetKind: 'monster',
+              amount: 0,
+              crit: false,
+              miss: true,
+              heal: false,
+              skillId,
+              x: hitTarget.x + spreadX,
+              z: hitTarget.z + spreadZ,
+            });
+          } else {
+            const raw = calcPhysicalDamage(
+              {
+                atk: player.derived.atk,
+                defenderDef: monDef.def,
+                skillMultiplier: scaledDamageMultiplier,
+                crit,
+              },
+              ctx.rng,
+            );
+            const finalDamage = applyResistance(raw, 'physical', hitTarget.resist);
+            this.applyDamageToMonster(ctx, player, hitTarget, finalDamage, now);
+            ctx.callbacks.onDamage?.(ctx.mapId, {
+              sourceId: player.characterId,
+              targetId: hitTarget.id,
+              targetKind: 'monster',
+              amount: finalDamage,
+              crit,
+              miss: false,
+              heal: false,
+              skillId,
+              x: hitTarget.x + spreadX,
+              z: hitTarget.z + spreadZ,
+            });
+          }
         }
       }
     }

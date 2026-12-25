@@ -53,6 +53,7 @@ import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
 import { InventoryPanel } from './InventoryPanel';
 import { NpcShopModal } from './NpcShopModal';
 import { PartyPanel } from './PartyPanel';
+import { QuestMiniTracker, QuestPanel } from './QuestPanel';
 import { SkillTreeModal } from './SkillTreeModal';
 import { StatusChaosModal } from './StatusChaosModal';
 
@@ -180,6 +181,7 @@ export function GameWorldScreen({
   const [inventoryOpen, setInventoryOpen] = useState<boolean>(false);
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [skillTreeOpen, setSkillTreeOpen] = useState<boolean>(false);
+  const [questOpen, setQuestOpen] = useState<boolean>(false);
   const [gmToolsOpen, setGmToolsOpen] = useState<boolean>(false);
   const [partyState, setPartyState] = useState<PartyState | null>(null);
   const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInviteEvent | null>(null);
@@ -776,6 +778,7 @@ export function GameWorldScreen({
         setInventoryOpen(false);
         setShopOpen(false);
         setSkillTreeOpen(false);
+        setQuestOpen(false);
         setStatusModalOpen((prev) => !prev);
         return;
       }
@@ -786,7 +789,19 @@ export function GameWorldScreen({
         setStatusModalOpen(false);
         setInventoryOpen(false);
         setShopOpen(false);
+        setQuestOpen(false);
         setSkillTreeOpen((prev) => !prev);
+        return;
+      }
+
+      if (event.code === 'KeyQ') {
+        event.preventDefault();
+        stopKeyboardMovement();
+        setStatusModalOpen(false);
+        setInventoryOpen(false);
+        setShopOpen(false);
+        setSkillTreeOpen(false);
+        setQuestOpen((prev) => !prev);
         return;
       }
 
@@ -796,6 +811,7 @@ export function GameWorldScreen({
         setStatusModalOpen(false);
         setShopOpen(false);
         setSkillTreeOpen(false);
+        setQuestOpen(false);
         setInventoryOpen((prev) => !prev);
         return;
       }
@@ -837,11 +853,12 @@ export function GameWorldScreen({
       }
 
       if (event.key === 'Escape') {
-        if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen) {
+        if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen || questOpen) {
           setStatusModalOpen(false);
           setInventoryOpen(false);
           setShopOpen(false);
           setSkillTreeOpen(false);
+          setQuestOpen(false);
           return;
         }
         setSelectedMonsterId(null);
@@ -850,7 +867,7 @@ export function GameWorldScreen({
         return;
       }
 
-      if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen) return;
+      if (statusModalOpen || inventoryOpen || shopOpen || skillTreeOpen || questOpen) return;
 
       if (event.code === 'KeyE') {
         event.preventDefault();
@@ -915,6 +932,7 @@ export function GameWorldScreen({
     inventoryOpen,
     shopOpen,
     skillTreeOpen,
+    questOpen,
     toggleMute,
   ]);
 
@@ -1159,6 +1177,7 @@ export function GameWorldScreen({
           stopKeyboardMovement();
           setInventoryOpen(false);
           setSkillTreeOpen(false);
+          setQuestOpen(false);
           setStatusModalOpen(true);
         }}
         onOpenSkillTree={() => {
@@ -1166,12 +1185,22 @@ export function GameWorldScreen({
           setStatusModalOpen(false);
           setInventoryOpen(false);
           setShopOpen(false);
+          setQuestOpen(false);
           setSkillTreeOpen(true);
+        }}
+        onOpenQuests={() => {
+          stopKeyboardMovement();
+          setStatusModalOpen(false);
+          setInventoryOpen(false);
+          setShopOpen(false);
+          setSkillTreeOpen(false);
+          setQuestOpen(true);
         }}
         onOpenInventory={() => {
           stopKeyboardMovement();
           setStatusModalOpen(false);
           setSkillTreeOpen(false);
+          setQuestOpen(false);
           setInventoryOpen(true);
         }}
         onToggleGmTools={
@@ -1181,6 +1210,20 @@ export function GameWorldScreen({
         onLogout={onLogout}
         onRespawn={() => socket.emit('player:respawn')}
       />
+
+      <div className="pointer-events-none absolute top-[72px] right-4 z-20 flex flex-col items-end gap-2">
+        <QuestMiniTracker
+          selfState={selfState}
+          onOpenQuestPanel={() => {
+            stopKeyboardMovement();
+            setStatusModalOpen(false);
+            setInventoryOpen(false);
+            setShopOpen(false);
+            setSkillTreeOpen(false);
+            setQuestOpen(true);
+          }}
+        />
+      </div>
 
       <PartyPanel
         socket={socket}
@@ -1242,6 +1285,14 @@ export function GameWorldScreen({
           selfState={selfState}
           onSetHotbarSlot={handleSetHotbarSlot}
           onClose={() => setSkillTreeOpen(false)}
+        />
+      )}
+
+      {questOpen && (
+        <QuestPanel
+          socket={socket}
+          selfState={selfState}
+          onClose={() => setQuestOpen(false)}
         />
       )}
 

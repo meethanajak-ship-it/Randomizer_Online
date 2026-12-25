@@ -19,6 +19,7 @@ import type {
   MoveDirIntent,
   MutationType,
   PartyState,
+  QuestId,
   SelfState,
   SellJunkResult,
   SkillId,
@@ -321,6 +322,18 @@ export class WorldManager {
     const loop = this.getPlayerLoop(characterId);
     if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
     return loop.setHotbarSlot(characterId, slotIndex, slot);
+  }
+
+  acceptQuest(characterId: string, questId: QuestId): AckResult<SelfState> {
+    const loop = this.getPlayerLoop(characterId);
+    if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return loop.acceptQuest(characterId, questId);
+  }
+
+  claimQuestReward(characterId: string, questId: QuestId): AckResult<SelfState> {
+    const loop = this.getPlayerLoop(characterId);
+    if (!loop) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+    return loop.claimQuestReward(characterId, questId);
   }
 
   createParty(characterId: string): AckResult<PartyState> {

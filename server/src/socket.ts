@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import {
   DEFAULT_MAP_ID,
   isItemId,
+  isQuestId,
   isSkillId,
   isSkillTreeNodeId,
   isStatKey,
@@ -651,6 +652,42 @@ export function attachSocketServer(
         }
       }
       safeAck(ack, world.setHotbarSlot(charId, payload['slotIndex'], parsedSlot));
+    });
+
+    socket.on('quest:accept', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isQuestId(payload['questId'])) {
+        flagTamper(socket, 'quest:accept malformed');
+        safeAck(ack, { ok: false, error: 'รหัสเควสไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.acceptQuest(charId, payload['questId']));
+    });
+
+    socket.on('quest:claim', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'ส่งคำสั่งถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isQuestId(payload['questId'])) {
+        flagTamper(socket, 'quest:claim malformed');
+        safeAck(ack, { ok: false, error: 'รหัสเควสไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.claimQuestReward(charId, payload['questId']));
     });
 
     socket.on('player:respawn', () => {

@@ -57,6 +57,8 @@ create table if not exists public.characters (
   hotbar         jsonb  null check (hotbar is null or jsonb_typeof(hotbar) = 'array'),
   -- Skill Tree levels per node (Phase 8), owned by the server.
   skill_levels   jsonb  not null default '{}'::jsonb check (jsonb_typeof(skill_levels) = 'object'),
+  -- Quest progress & claim state, owned by the server.
+  quest_progress jsonb  not null default '{}'::jsonb check (jsonb_typeof(quest_progress) = 'object'),
 
   map_id         text not null default 'rift_nexus_01',
   pos_x          real not null default 0,
@@ -89,7 +91,8 @@ create table if not exists public.inventories (
   item_id        text not null constraint inventories_item_id_check check (item_id in (
                    'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
                    'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
-                   'samurai_armor', 'cyber_cloak', 'chaos_dice'
+                   'samurai_armor', 'cyber_cloak', 'chaos_dice',
+                   'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger'
                  )),
   quantity       integer  not null check (quantity > 0 and quantity <= 999),
   equipped       boolean  not null default false,
@@ -107,7 +110,8 @@ alter table public.inventories drop constraint if exists inventories_item_id_che
 alter table public.inventories add constraint inventories_item_id_check check (item_id in (
   'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
   'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
-  'samurai_armor', 'cyber_cloak', 'chaos_dice'
+  'samurai_armor', 'cyber_cloak', 'chaos_dice',
+  'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger'
 ));
 
 create index if not exists inventories_character_id_idx on public.inventories (character_id);
@@ -117,9 +121,11 @@ create trigger inventories_set_updated_at
   before update on public.inventories
   for each row execute function public.set_updated_at();
 
--- Safe idempotent migration for databases created before Phase 8.
+-- Safe idempotent migration for databases created before Phase 8 / Quest expansion.
 alter table public.characters
   add column if not exists skill_levels jsonb not null default '{}'::jsonb check (jsonb_typeof(skill_levels) = 'object');
+alter table public.characters
+  add column if not exists quest_progress jsonb not null default '{}'::jsonb check (jsonb_typeof(quest_progress) = 'object');
 
 -- -----------------------------------------------------------------------------
 -- account_roles (Phase 8: GM permissions & ban enforcement)

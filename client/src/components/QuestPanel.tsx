@@ -1,0 +1,306 @@
+import { useState } from 'react';
+import { ITEMS, JOBS, MONSTERS, QUESTS, QUEST_IDS } from '@game/shared';
+import type { QuestId, SelfState } from '@game/shared';
+import { soundEngine } from '../lib/audio';
+import { requestWithAck, type GameClientSocket } from '../lib/socket';
+
+interface QuestPanelProps {
+  readonly socket: GameClientSocket;
+  readonly selfState: SelfState;
+  readonly onClose: () => void;
+}
+
+export function QuestPanel({ socket, selfState, onClose }: QuestPanelProps) {
+  const [busyQuest, setBusyQuest] = useState<QuestId | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const jobDef = JOBS[selfState.job];
+
+  const handleAccept = async (questId: QuestId): Promise<void> => {
+    if (busyQuest !== null) return;
+    setBusyQuest(questId);
+    setFeedback(null);
+    try {
+      const res = await requestWithAck<SelfState>((ack) =>
+        socket.emit('quest:accept', { questId }, ack),
+      );
+      if (!res.ok) {
+        setFeedback(res.error);
+      } else {
+        soundEngine.play('pickup');
+        setFeedback(`รับเควส "${QUESTS[questId].nameTh}" แล้ว! ออกไปล่ามอนสเตอร์ตามเป้าหมายได้เลย`);
+      }
+    } finally {
+      setBusyQuest(null);
+    }
+  };
+
+  const handleClaim = async (questId: QuestId): Promise<void> => {
+    if (busyQuest !== null) return;
+    setBusyQuest(questId);
+    setFeedback(null);
+    try {
+      const res = await requestWithAck<SelfState>((ack) =>
+        socket.emit('quest:claim', { questId }, ack),
+      );
+      if (!res.ok) {
+        setFeedback(res.error);
+      } else {
+        soundEngine.play('levelUp');
+        const gear = QUESTS[questId].jobRewardGear[selfState.job];
+        const gearDef = ITEMS[gear.itemId];
+        const plus = gear.upgradeLevel ? `+${gear.upgradeLevel} ` : '';
+        setFeedback(
+          `🎉 รับรางวัลสำเร็จ! ได้รับ ${plus}${gearDef.name} (${gearDef.nameTh}) ประจำอาชีพ ${jobDef.name} เข้ากระเป๋า [I] แล้ว!`,
+        );
+      }
+    } finally {
+      setBusyQuest(null);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-amber-400/50 bg-slate-950/95 p-5 shadow-[0_0_45px_rgba(251,191,36,0.2)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <h2 className="text-lg font-black text-amber-300 flex items-center gap-2">
+              📜 เควสอุปกรณ์ประจำอาชีพ — {jobDef.name}
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              ทำเควสล่ามอนสเตอร์เพื่อรับอาวุธและเกราะเริ่มต้นตีบวกฟรี เฉพาะสายอาชีพ {jobDef.nameTh}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+          >
+            ปิด [Q]
+          </button>
+        </div>
+
+        {feedback && (
+          <div className="mt-3 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200">
+            {feedback}
+          </div>
+        )}
+
+        <div className="mt-4 flex-1 overflow-y-auto space-y-3 pr-1">
+          {QUEST_IDS.map((questId) => {
+            const def = QUESTS[questId];
+            const entry = selfState.questProgress?.[questId];
+            const status = entry?.status ?? 'available';
+            const progress = entry?.progress ?? 0;
+            const isComplete = status === 'active' && progress >= def.targetCount;
+            const preDone =
+              def.prerequisiteQuestId === null ||
+              selfState.questProgress?.[def.prerequisiteQuestId]?.status === 'claimed';
+            const locked = status === 'available' && !preDone;
+
+            const classGear = def.jobRewardGear[selfState.job];
+            const classGearDef = ITEMS[classGear.itemId];
+            const plusTag = classGear.upgradeLevel ? `+${classGear.upgradeLevel} ` : '';
+            const pct = Math.min(100, Math.round((progress / def.targetCount) * 100));
+
+            return (
+              <div
+                key={questId}
+                className={`rounded-2xl border p-4 transition ${
+                  status === 'claimed'
+                    ? 'border-emerald-500/35 bg-emerald-950/15 opacity-75'
+                    : isComplete
+                      ? 'border-amber-300 bg-amber-950/30 shadow-[0_0_24px_rgba(251,191,36,0.2)]'
+                      : status === 'active'
+                        ? 'border-cyan-400/55 bg-slate-900/85'
+                        : locked
+                          ? 'border-slate-800 bg-slate-900/40 opacity-60'
+                          : 'border-slate-700 bg-slate-900/80'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                        บทที่ {def.order}
+                      </span>
+                      <h3 className="text-sm font-black text-white">
+                        {def.nameTh}{' '}
+                        <span className="text-xs font-semibold text-slate-400">({def.name})</span>
+                      </h3>
+                      {status === 'claimed' && (
+                        <span className="rounded bg-emerald-500/25 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                          ✓ สำเร็จแล้ว
+                        </span>
+                      )}
+                      {isComplete && (
+                        <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 animate-pulse">
+                          พร้อมรับรางวัล!
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="mt-1 text-xs text-slate-300">{def.description}</p>
+
+                    {/* Target Progress Bar */}
+                    <div className="mt-2.5">
+                      <div className="flex justify-between text-[11px] font-bold">
+                        <span className="text-cyan-200">
+                          เป้าหมาย: กำจัด {MONSTERS[def.targetMonsterId].name}
+                        </span>
+                        <span className="font-mono text-white">
+                          {status === 'claimed' ? def.targetCount : progress} / {def.targetCount}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            status === 'claimed' || isComplete ? 'bg-amber-400' : 'bg-cyan-400'
+                          }`}
+                          style={{ width: `${status === 'claimed' ? 100 : pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Rewards Showcase */}
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="rounded-lg border border-amber-400/60 bg-amber-500/15 px-2.5 py-1 font-black text-amber-200">
+                        🎁 อาชีพ {jobDef.name}: {plusTag}
+                        {classGearDef.name} ({classGearDef.nameTh})
+                      </span>
+                      <span className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-bold text-amber-300">
+                        +{def.rewardGold.toLocaleString()} G
+                      </span>
+                      <span className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-bold text-cyan-300">
+                        +{def.rewardBaseExp} Base / +{def.rewardJobExp} Job EXP
+                      </span>
+                      {def.bonusItems.map((b) => (
+                        <span
+                          key={b.itemId}
+                          className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200"
+                        >
+                          {ITEMS[b.itemId].nameTh} ×{b.quantity}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0">
+                    {status === 'claimed' ? (
+                      <span className="inline-block rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-black text-emerald-300">
+                        รับแล้ว
+                      </span>
+                    ) : isComplete ? (
+                      <button
+                        type="button"
+                        disabled={busyQuest !== null}
+                        onClick={() => void handleClaim(questId)}
+                        className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-4 py-2 text-xs font-black text-slate-950 shadow hover:brightness-110 cursor-pointer disabled:opacity-50"
+                      >
+                        {busyQuest === questId ? 'กำลังรับ...' : '🎁 รับรางวัล'}
+                      </button>
+                    ) : status === 'active' ? (
+                      <span className="inline-block rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-bold text-cyan-200">
+                        กำลังทำ...
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={locked || busyQuest !== null}
+                        onClick={() => void handleAccept(questId)}
+                        className={`rounded-xl px-4 py-2 text-xs font-black transition ${
+                          locked
+                            ? 'border border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
+                            : 'bg-gradient-to-r from-fuchsia-600 to-cyan-600 text-white hover:brightness-110 cursor-pointer'
+                        }`}
+                      >
+                        {locked ? '🔒 ล็อกอยู่' : busyQuest === questId ? 'กำลังรับ...' : 'รับเควส'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface QuestMiniTrackerProps {
+  readonly selfState: SelfState;
+  readonly onOpenQuestPanel: () => void;
+}
+
+/** Compact non-intrusive tracker under Top-Right HUD showing active quest progress. */
+export function QuestMiniTracker({ selfState, onOpenQuestPanel }: QuestMiniTrackerProps) {
+  const progressMap = selfState.questProgress ?? {};
+
+  // Find active quest first
+  const activeId = QUEST_IDS.find((id) => progressMap[id]?.status === 'active') ?? null;
+  // Or find next available quest not yet claimed
+  const nextAvailableId =
+    activeId === null
+      ? QUEST_IDS.find((id) => {
+          const entry = progressMap[id];
+          if (entry) return false;
+          const pre = QUESTS[id].prerequisiteQuestId;
+          return pre === null || progressMap[pre]?.status === 'claimed';
+        }) ?? null
+      : null;
+
+  if (!activeId && !nextAvailableId) return null;
+
+  if (activeId) {
+    const def = QUESTS[activeId];
+    const progress = progressMap[activeId]?.progress ?? 0;
+    const ready = progress >= def.targetCount;
+    return (
+      <button
+        type="button"
+        onClick={onOpenQuestPanel}
+        className={`pointer-events-auto rounded-xl border backdrop-blur-md px-3 py-2 text-left shadow-lg transition cursor-pointer max-w-[260px] ${
+          ready
+            ? 'border-amber-300 bg-amber-950/85 text-amber-100 animate-pulse'
+            : 'border-cyan-500/40 bg-slate-950/75 text-slate-200 hover:border-cyan-400'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+          <span className="truncate">📜 {def.nameTh}</span>
+          <span className="font-mono text-amber-300 shrink-0">
+            {progress}/{def.targetCount}
+          </span>
+        </div>
+        <div className="text-[10px] text-slate-300 mt-0.5 truncate">
+          {ready
+            ? '🎁 สำเร็จแล้ว! คลิกเพื่อรับอุปกรณ์ประจำอาชีพ'
+            : `ล่า ${MONSTERS[def.targetMonsterId].name} • รางวัล ${ITEMS[def.jobRewardGear[selfState.job].itemId].name}`}
+        </div>
+      </button>
+    );
+  }
+
+  const nextDef = nextAvailableId ? QUESTS[nextAvailableId] : null;
+  if (!nextDef) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpenQuestPanel}
+      className="pointer-events-auto rounded-xl border border-amber-400/60 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 text-left shadow-lg hover:bg-amber-950/50 transition cursor-pointer max-w-[260px]"
+    >
+      <div className="text-[11px] font-black text-amber-300">
+        📜 เควสใหม่พร้อมรับ! [Q]
+      </div>
+      <div className="text-[10px] text-slate-300 truncate">
+        {nextDef.nameTh} → รับ {ITEMS[nextDef.jobRewardGear[selfState.job].itemId].name}
+      </div>
+    </button>
+  );
+}

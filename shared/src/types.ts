@@ -16,7 +16,28 @@ export type JobId = (typeof JOB_IDS)[number];
 export const MONSTER_IDS = ['pixel_slime', 'mecha_wolf', 'oni_overlord'] as const;
 export type MonsterId = (typeof MONSTER_IDS)[number];
 
-export const SKILL_IDS = ['iaido_slash', 'plasma_bolt', 'rapid_shot', 'nano_heal'] as const;
+export const SKILL_IDS = [
+  // samurai
+  'iaido_slash',
+  'sakura_whirl',
+  'dragon_fang',
+  'bushido_guard',
+  // cybermage
+  'plasma_bolt',
+  'nova_pulse',
+  'glitch_chain',
+  'data_barrier',
+  // gunner
+  'rapid_shot',
+  'rail_snipe',
+  'plasma_grenade',
+  'stim_pack',
+  // drifter
+  'nano_heal',
+  'rift_strike',
+  'chaos_wave',
+  'multiverse_burst',
+] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
 
 export const ITEM_IDS = [
@@ -31,8 +52,19 @@ export const ITEM_IDS = [
   'samurai_armor',
   'cyber_cloak',
   'chaos_dice',
+  'ronin_blade',
+  'apprentice_wand',
+  'arcade_pistol',
+  'rift_dagger',
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
+
+export const QUEST_IDS = [
+  'starter_slime_hunt',
+  'starter_wolf_hunt',
+  'starter_boss_trial',
+] as const;
+export type QuestId = (typeof QUEST_IDS)[number];
 
 export const NPC_IDS = ['npc_rift_merchant'] as const;
 export type NpcId = (typeof NPC_IDS)[number];
@@ -175,6 +207,7 @@ export interface CharacterRecord {
   statusPoints: number;
   skillPoints: number;
   skillLevels: SkillLevels;
+  questProgress: QuestProgressMap;
   stats: Stats;
   hp: number;
   sp: number;
@@ -346,10 +379,44 @@ export interface SkillDef {
   /** Damage multiplier per hit (ignored for heals). */
   damageMultiplier: number;
   hits: number;
+  /** Optional AoE blast radius in meters (hits all monsters within radius). */
+  aoeRadius?: number;
   /** Heal base amount (0 for damage skills). Scales with INT. */
   healBase: number;
   description: string;
 }
+
+export interface QuestRewardItem {
+  readonly itemId: ItemId;
+  readonly quantity: number;
+  readonly upgradeLevel?: number;
+}
+
+export interface QuestDef {
+  readonly id: QuestId;
+  readonly order: number;
+  readonly name: string;
+  readonly nameTh: string;
+  readonly description: string;
+  readonly targetMonsterId: MonsterId;
+  readonly targetCount: number;
+  readonly prerequisiteQuestId: QuestId | null;
+  readonly rewardGold: number;
+  readonly rewardBaseExp: number;
+  readonly rewardJobExp: number;
+  /** Class-specific starter/progression equipment reward by job. */
+  readonly jobRewardGear: Readonly<Record<JobId, QuestRewardItem>>;
+  readonly bonusItems: readonly QuestRewardItem[];
+}
+
+export type QuestStatus = 'active' | 'claimed';
+
+export interface QuestProgressEntry {
+  status: QuestStatus;
+  progress: number;
+}
+
+export type QuestProgressMap = Partial<Record<QuestId, QuestProgressEntry>>;
 
 export type EquipSlot = 'weapon' | 'armor' | 'accessory';
 export type ItemCategory = 'consumable' | 'etc' | 'equipment' | 'special';
@@ -589,6 +656,7 @@ export interface SelfState {
   statusPoints: number;
   skillPoints: number;
   skillLevels: SkillLevels;
+  questProgress: QuestProgressMap;
   stats: Stats;
   derived: DerivedStats;
   hp: number;
@@ -769,6 +837,8 @@ export interface ClientToServerEvents {
   'warp:use': (payload: { portalId: WarpPortalId }, ack: Ack<{ mapId: MapId }>) => void;
   'skill:upgrade': (payload: { nodeId: SkillTreeNodeId }, ack: Ack<SelfState>) => void;
   'hotbar:set': (payload: { slotIndex: number; slot: HotbarSlot }, ack: Ack<SelfState>) => void;
+  'quest:accept': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;
+  'quest:claim': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;
   'chat:send': (payload: { text: string }) => void;
   'player:respawn': () => void;
 }
@@ -818,6 +888,7 @@ export const isWarpPortalId = (value: unknown): value is WarpPortalId =>
   includes(WARP_PORTAL_IDS, value);
 export const isSkillTreeNodeId = (value: unknown): value is SkillTreeNodeId =>
   includes(SKILL_TREE_NODE_IDS, value);
+export const isQuestId = (value: unknown): value is QuestId => includes(QUEST_IDS, value);
 export const isStatKey = (value: unknown): value is StatKey => includes(STAT_KEYS, value);
 export const isFieldEventId = (value: unknown): value is FieldEventId =>
   includes(FIELD_EVENT_IDS, value);

@@ -11,6 +11,7 @@ import {
   MAX_SKILL_LEVEL,
   MAX_UPGRADE_LEVEL,
   MODIFIER_KEYS,
+  QUESTS,
   SKILL_TREE_NODES,
   STARTING_GOLD,
   STARTING_ITEMS,
@@ -23,6 +24,7 @@ import {
   isItemId,
   isJobId,
   isMapId,
+  isQuestId,
   isSkillId,
   isSkillTreeNodeId,
   jobExpToNext,
@@ -39,6 +41,7 @@ import type {
   JobId,
   MapId,
   Modifiers,
+  QuestProgressMap,
   SelfState,
   SkillLevels,
   Stats,
@@ -71,6 +74,7 @@ interface CharacterRow {
   pending_affix: unknown;
   hotbar: unknown;
   skill_levels?: unknown;
+  quest_progress?: unknown;
   map_id: string;
   pos_x: number;
   pos_z: number;
@@ -154,6 +158,23 @@ function parseSkillLevels(raw: unknown): SkillLevels {
     if (typeof val !== 'number' || !Number.isFinite(val)) continue;
     const def = SKILL_TREE_NODES[key];
     result[key] = clamp(Math.floor(val), def.baseLevel, Math.min(def.maxLevel, MAX_SKILL_LEVEL));
+  }
+  return result;
+}
+
+function parseQuestProgress(raw: unknown): QuestProgressMap {
+  if (!isRecord(raw)) return {};
+  const result: QuestProgressMap = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isQuestId(key) || !isRecord(val)) continue;
+    const status = val['status'];
+    const progress = val['progress'];
+    if ((status !== 'active' && status !== 'claimed') || typeof progress !== 'number') continue;
+    const maxTarget = QUESTS[key].targetCount;
+    result[key] = {
+      status,
+      progress: clamp(Math.floor(progress), 0, maxTarget),
+    };
   }
   return result;
 }
@@ -372,9 +393,7 @@ export async function selectCharacter(
 
   const { data: row, error: charError } = await admin
     .from('characters')
-    .select(
-      'id, user_id, slot, name, job, base_level, job_level, base_exp, job_exp, status_points, skill_points, str, agi, vit, int, dex, luk, hp, sp, gold, chaos_affix, pending_affix, hotbar, skill_levels, map_id, pos_x, pos_z, last_login_at',
-    )
+    .select('*')
     .eq('id', characterId)
     .eq('user_id', userId)
     .maybeSingle<CharacterRow>();
@@ -420,6 +439,7 @@ export async function selectCharacter(
   const chaosAffix = parseChaosAffix(row.chaos_affix);
   const pendingAffix = parseChaosAffix(row.pending_affix);
   const skillLevels = parseSkillLevels(row.skill_levels);
+  const questProgress = parseQuestProgress(row.quest_progress);
   const mapId: MapId = isMapId(row.map_id) ? row.map_id : DEFAULT_MAP_ID;
   const derived = computeDerivedStats({
     job: row.job,
@@ -446,6 +466,7 @@ export async function selectCharacter(
     statusPoints: row.status_points,
     skillPoints: row.skill_points,
     skillLevels,
+    questProgress,
     stats,
     derived,
     hp: clamp(row.hp, 0, derived.maxHp),
@@ -500,6 +521,7 @@ export interface CharacterPersistPayload {
   readonly statusPoints: number;
   readonly skillPoints: number;
   readonly skillLevels: SkillLevels;
+  readonly questProgress: QuestProgressMap;
   readonly stats: Stats;
   readonly hp: number;
   readonly sp: number;
@@ -516,33 +538,43 @@ export async function saveCharacterFull(
   admin: SupabaseAdmin,
   data: CharacterPersistPayload,
 ): Promise<void> {
-  const { error: charError } = await admin
+  const coreFields = {
+    map_id: data.mapId,
+    base_level: data.baseLevel,
+    job_level: data.jobLevel,
+    base_exp: Math.max(0, Math.floor(data.baseExp)),
+    job_exp: Math.max(0, Math.floor(data.jobExp)),
+    status_points: Math.max(0, Math.floor(data.statusPoints)),
+    skill_points: Math.max(0, Math.floor(data.skillPoints)),
+    skill_levels: data.skillLevels,
+    str: data.stats.str,
+    agi: data.stats.agi,
+    vit: data.stats.vit,
+    int: data.stats.int,
+    dex: data.stats.dex,
+    luk: data.stats.luk,
+    hp: Math.max(0, Math.floor(data.hp)),
+    sp: Math.max(0, Math.floor(data.sp)),
+    gold: Math.max(0, Math.floor(data.gold)),
+    chaos_affix: data.chaosAffix,
+    pending_affix: data.pendingAffix,
+    hotbar: data.hotbar,
+    pos_x: Number.isFinite(data.x) ? Math.round(data.x * 100) / 100 : 0,
+    pos_z: Number.isFinite(data.z) ? Math.round(data.z * 100) / 100 : 0,
+  };
+
+  let { error: charError } = await admin
     .from('characters')
-    .update({
-      map_id: data.mapId,
-      base_level: data.baseLevel,
-      job_level: data.jobLevel,
-      base_exp: Math.max(0, Math.floor(data.baseExp)),
-      job_exp: Math.max(0, Math.floor(data.jobExp)),
-      status_points: Math.max(0, Math.floor(data.statusPoints)),
-      skill_points: Math.max(0, Math.floor(data.skillPoints)),
-      skill_levels: data.skillLevels,
-      str: data.stats.str,
-      agi: data.stats.agi,
-      vit: data.stats.vit,
-      int: data.stats.int,
-      dex: data.stats.dex,
-      luk: data.stats.luk,
-      hp: Math.max(0, Math.floor(data.hp)),
-      sp: Math.max(0, Math.floor(data.sp)),
-      gold: Math.max(0, Math.floor(data.gold)),
-      chaos_affix: data.chaosAffix,
-      pending_affix: data.pendingAffix,
-      hotbar: data.hotbar,
-      pos_x: Number.isFinite(data.x) ? Math.round(data.x * 100) / 100 : 0,
-      pos_z: Number.isFinite(data.z) ? Math.round(data.z * 100) / 100 : 0,
-    })
+    .update({ ...coreFields, quest_progress: data.questProgress })
     .eq('id', data.characterId);
+
+  if (charError && charError.message.toLowerCase().includes('quest_progress')) {
+    const fallback = await admin
+      .from('characters')
+      .update(coreFields)
+      .eq('id', data.characterId);
+    charError = fallback.error;
+  }
 
   if (charError) {
     console.error(`[characterService] saveCharacterFull(${data.characterId}) char failed:`, charError.message);

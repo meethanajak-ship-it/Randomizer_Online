@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HOTBAR_SLOT_COUNT, ITEMS, JOBS, SKILLS } from '@game/shared';
+import { HOTBAR_SLOT_COUNT, ITEMS, JOB_SKILLS, SKILLS } from '@game/shared';
 import type { HotbarSlot, ItemId, SelfState, SkillId } from '@game/shared';
 
 export interface LocalCastBar {
@@ -19,9 +19,21 @@ interface HotbarProps {
 
 const SKILL_ICON: Readonly<Record<SkillId, string>> = {
   iaido_slash: '⚔️',
+  sakura_whirl: '🌸',
+  dragon_fang: '🐉',
+  bushido_guard: '❤️‍🔥',
   plasma_bolt: '⚡',
+  nova_pulse: '💥',
+  glitch_chain: '⛓️',
+  data_barrier: '💠',
   rapid_shot: '🔫',
+  rail_snipe: '🎯',
+  plasma_grenade: '💣',
+  stim_pack: '💉',
   nano_heal: '💚',
+  rift_strike: '🌀',
+  chaos_wave: '🌊',
+  multiverse_burst: '✨',
 };
 
 const ITEM_ICON: Readonly<Record<ItemId, string>> = {
@@ -36,6 +48,10 @@ const ITEM_ICON: Readonly<Record<ItemId, string>> = {
   samurai_armor: '🛡️',
   cyber_cloak: '🧥',
   chaos_dice: '🎲',
+  ronin_blade: '⚔️',
+  apprentice_wand: '✨',
+  arcade_pistol: '🔫',
+  rift_dagger: '🗡️',
 };
 
 export function Hotbar({
@@ -62,8 +78,7 @@ export function Hotbar({
   const getInventoryEntry = (itemId: ItemId) =>
     selfState.inventory.find((entry) => entry.itemId === itemId);
 
-  const signatureSkillId = JOBS[selfState.job].signatureSkill;
-  const signatureSkill = SKILLS[signatureSkillId];
+  const jobSkillIds = JOB_SKILLS[selfState.job];
 
   const assignableItems = selfState.inventory.filter((entry) => {
     const eff = ITEMS[entry.itemId].effect.type;
@@ -121,21 +136,34 @@ export function Hotbar({
             </div>
           </div>
 
-          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
-            <div className="text-[10px] font-bold uppercase text-fuchsia-300">สกิลอาชีพ</div>
-            <button
-              type="button"
-              onClick={() => handleAssign({ kind: 'skill', skillId: signatureSkillId })}
-              className="w-full flex items-center justify-between gap-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-950/35 px-2.5 py-1.5 text-left hover:bg-fuchsia-900/45 cursor-pointer"
-            >
-              <span className="font-bold text-white truncate">
-                {SKILL_ICON[signatureSkillId]} {signatureSkill.name}{' '}
-                <span className="text-[10px] text-slate-300">({signatureSkill.nameTh})</span>
-              </span>
-              <span className="text-[10px] font-mono text-sky-300 shrink-0">
-                SP {signatureSkill.spCost}
-              </span>
-            </button>
+          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+            <div className="text-[10px] font-bold uppercase text-fuchsia-300">
+              สกิลอาชีพ ({jobSkillIds.length})
+            </div>
+            {jobSkillIds.map((skillId) => {
+              const sk = SKILLS[skillId];
+              return (
+                <button
+                  key={skillId}
+                  type="button"
+                  onClick={() => handleAssign({ kind: 'skill', skillId })}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-950/35 px-2.5 py-1.5 text-left hover:bg-fuchsia-900/45 cursor-pointer"
+                >
+                  <span className="font-bold text-white truncate">
+                    {SKILL_ICON[skillId]} {sk.name}{' '}
+                    <span className="text-[10px] text-slate-300">({sk.nameTh})</span>
+                    {sk.aoeRadius ? (
+                      <span className="ml-1 rounded bg-rose-500/25 px-1 text-[9px] text-rose-200">
+                        AoE
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-[10px] font-mono text-sky-300 shrink-0">
+                    SP {sk.spCost}
+                  </span>
+                </button>
+              );
+            })}
 
             <div className="text-[10px] font-bold uppercase text-amber-300 pt-1">
               ยาและอุปกรณ์ในกระเป๋า ({assignableItems.length})
@@ -325,7 +353,7 @@ export function Hotbar({
 
       {/* Ultra-slim key hint */}
       <div className="hidden md:block rounded-lg bg-slate-950/65 px-2.5 py-0.5 text-[10px] text-slate-400">
-        1–9 คีย์ลัด (คลิกขวาจัดช่อง) • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • P ปาร์ตี้
+        1–9 คีย์ลัด (คลิกขวาจัดช่อง) • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • P ปาร์ตี้
       </div>
     </section>
   );

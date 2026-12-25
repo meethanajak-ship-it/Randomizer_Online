@@ -54,6 +54,7 @@ interface HudOverlayProps {
   readonly onOpenStatus: () => void;
   readonly onOpenInventory: () => void;
   readonly onOpenSkillTree: () => void;
+  readonly onOpenQuests: () => void;
   readonly onToggleGmTools?: () => void;
   readonly onChangeCharacter: () => void;
   readonly onLogout: () => void;
@@ -85,6 +86,7 @@ export function HudOverlay({
   onOpenStatus,
   onOpenInventory,
   onOpenSkillTree,
+  onOpenQuests,
   onToggleGmTools,
   onChangeCharacter,
   onLogout,
@@ -103,6 +105,10 @@ export function HudOverlay({
       ? Math.min(100, Math.round((selfState.jobExp / selfState.jobExpToNext) * 100))
       : 100;
   const hasStatusAlert = selfState.statusPoints > 0 || selfState.pendingAffix !== null;
+  const hasQuestReady = Object.values(selfState.questProgress ?? {}).some(
+    (entry) => entry?.status === 'active' && entry.progress > 0,
+  );
+  const hasNoQuestsStarted = Object.keys(selfState.questProgress ?? {}).length === 0;
 
   return (
     <>
@@ -279,25 +285,35 @@ export function HudOverlay({
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-1.5">
+        <div className="mt-3 grid grid-cols-4 gap-1">
           <button
             type="button"
             onClick={onOpenStatus}
-            className="relative rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 py-1.5 text-[10px] font-black text-fuchsia-200 hover:bg-fuchsia-500/25 transition cursor-pointer flex items-center justify-center gap-1"
+            className="relative rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 py-1.5 text-[10px] font-black text-fuchsia-200 hover:bg-fuchsia-500/25 transition cursor-pointer flex items-center justify-center gap-0.5"
           >
-            <span>Status [C]</span>
+            <span>Status</span>
             {hasStatusAlert && (
-              <span className="inline-flex h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+              <span className="inline-flex h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
             )}
           </button>
           <button
             type="button"
             onClick={onOpenSkillTree}
-            className="relative rounded-xl border border-amber-400/50 bg-amber-500/15 py-1.5 text-[10px] font-black text-amber-200 hover:bg-amber-500/25 transition cursor-pointer flex items-center justify-center gap-1"
+            className="relative rounded-xl border border-amber-400/50 bg-amber-500/15 py-1.5 text-[10px] font-black text-amber-200 hover:bg-amber-500/25 transition cursor-pointer flex items-center justify-center gap-0.5"
           >
-            <span>Skill [K]</span>
+            <span>Skill</span>
             {selfState.skillPoints > 0 && (
-              <span className="inline-flex h-2 w-2 rounded-full bg-cyan-300 animate-ping" />
+              <span className="inline-flex h-1.5 w-1.5 rounded-full bg-cyan-300 animate-ping" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenQuests}
+            className="relative rounded-xl border border-emerald-400/50 bg-emerald-500/15 py-1.5 text-[10px] font-black text-emerald-200 hover:bg-emerald-500/25 transition cursor-pointer flex items-center justify-center gap-0.5"
+          >
+            <span>เควส</span>
+            {(hasQuestReady || hasNoQuestsStarted) && (
+              <span className="inline-flex h-1.5 w-1.5 rounded-full bg-amber-300 animate-ping" />
             )}
           </button>
           <button
@@ -305,7 +321,7 @@ export function HudOverlay({
             onClick={onOpenInventory}
             className="rounded-xl border border-cyan-400/50 bg-cyan-500/15 py-1.5 text-[10px] font-black text-cyan-200 hover:bg-cyan-500/25 transition cursor-pointer"
           >
-            กระเป๋า [I]
+            กระเป๋า
           </button>
         </div>
       </aside>

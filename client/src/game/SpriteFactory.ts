@@ -356,6 +356,22 @@ function drawGearOverlay(
     px(11, 8, 5, 2, '#22d3ee'); // neon cyan rail barrel
     px(12, 7, 3, 1, '#fde047'); // yellow energy rail
     px(11, 10, 2, 2, '#1e293b'); // grip
+  } else if (weapon === 'ronin_blade') {
+    px(12, 9, 2, 1, '#94a3b8'); // iron guard
+    px(13, 3, 1, 6, '#e2e8f0'); // steel katana blade
+    px(14, 2, 1, 5, '#ffffff'); // honed silver edge
+  } else if (weapon === 'apprentice_wand') {
+    px(13, 4, 1, 8, '#a78bfa'); // wand shaft
+    px(12, 2, 3, 2, '#38f6ff'); // holo crystal tip
+    px(13, 2, 1, 1, '#ffffff');
+  } else if (weapon === 'arcade_pistol') {
+    px(11, 8, 4, 2, '#f59e0b'); // retro gold-amber barrel
+    px(14, 8, 1, 1, '#38f6ff'); // cyan muzzle
+    px(11, 10, 2, 2, '#334155'); // grip
+  } else if (weapon === 'rift_dagger') {
+    px(12, 9, 2, 1, '#c084fc'); // rift hilt
+    px(13, 5, 1, 4, '#34d399'); // emerald dimensional blade
+    px(14, 4, 1, 3, '#a7f3d0');
   }
 }
 

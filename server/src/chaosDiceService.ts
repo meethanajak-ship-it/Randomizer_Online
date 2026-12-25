@@ -88,10 +88,11 @@ export class ChaosDiceService {
 
     if (equip) {
       if (!canJobEquip(player.job, def.effect.jobs)) {
+        const requiredNames = def.effect.jobs.map((jid) => JOBS[jid].nameTh).join(', ');
         ctx.callbacks.onNotice?.(
           player.socketId,
           'invalid_intent',
-          `อาชีพ ${JOBS[player.job].name} ไม่สามารถสวมใส่ ${def.name} ได้`,
+          `🔒 ${def.name} สวมใส่ได้เฉพาะสายอาชีพ ${requiredNames} เท่านั้น!`,
         );
         return false;
       }

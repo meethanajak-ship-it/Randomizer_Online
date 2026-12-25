@@ -1152,6 +1152,19 @@ function drawGearOverlay(
     px(4, 3, 8, 2, '#06b6d4'); // cyan cyber visor
     px(5, 3, 6, 1, '#a5f3fc'); // bright neon scanline
     px(3, 3, 1, 1, '#f43f5e'); // side sensor LED
+  } else if (head === 'brawler_bandana') {
+    px(4, 2, 8, 2, '#ef4444'); // red street bandana
+    px(11, 2, 3, 1, '#fca5a5'); // bandana knot tail
+  } else if (head === 'mage_circlet') {
+    px(4, 2, 8, 1, '#c084fc'); // arcane circlet band
+    px(7, 1, 2, 2, '#38f6ff'); // glowing mana gem
+  } else if (head === 'assassin_hood') {
+    px(3, 1, 10, 3, '#1e1b4b'); // dark shadow cowl
+    px(4, 2, 8, 1, '#7c3aed'); // violet trim
+  } else if (head === 'acolyte_mitre') {
+    px(5, 0, 6, 3, '#fef3c7'); // white-gold mitre
+    px(7, 0, 2, 3, '#f59e0b'); // golden cross band
+    px(6, 1, 4, 1, '#f59e0b');
   }
 
   // Armor layer over torso & shoulders
@@ -1168,6 +1181,23 @@ function drawGearOverlay(
     px(2, 7, 1, 5, '#38f6ff'); // left cyan trim
     px(13, 7, 1, 5, '#e879f9'); // right magenta trim
     px(6, 8, 4, 2, '#22d3ee'); // chest holo emblem
+  } else if (armor === 'brawler_jacket') {
+    px(3, 6, 10, 5, '#334155'); // street leather jacket
+    px(4, 7, 8, 1, '#f59e0b'); // gold zip stripe
+    px(6, 7, 4, 4, '#f8fafc'); // inner tee
+  } else if (armor === 'gunner_coat') {
+    px(3, 6, 10, 5, '#0f172a'); // tactical trench coat
+    px(3, 6, 1, 5, '#22d3ee'); // left neon piping
+    px(12, 6, 1, 5, '#22d3ee'); // right neon piping
+    px(6, 8, 4, 1, '#f43f5e'); // chest rig LED
+  } else if (armor === 'assassin_garb') {
+    px(3, 6, 10, 5, '#1e1b4b'); // stealth nightlord suit
+    px(4, 7, 8, 1, '#a855f7'); // crimson/violet sash
+    px(5, 9, 6, 1, '#e879f9'); // waist belt
+  } else if (armor === 'acolyte_robe') {
+    px(3, 6, 10, 6, '#f8fafc'); // holy white vestment
+    px(6, 6, 4, 6, '#fbbf24'); // golden stole
+    px(7, 7, 2, 4, '#fef08a'); // bright halo core
   }
 
   // Off-Hand layer on left hand
@@ -1180,10 +1210,24 @@ function drawGearOverlay(
     px(2, 9, 2, 1, '#fbbf24'); // hilt guard
     px(1, 3, 1, 6, '#c084fc'); // left violet blade
     px(0, 2, 1, 5, '#f5d0fe'); // glowing edge
+  } else if (offHand === 'samurai_wakizashi') {
+    px(2, 9, 2, 1, '#f5c542'); // gold hilt
+    px(1, 3, 1, 6, '#f43f5e'); // crimson blade
+    px(0, 2, 1, 5, '#ffe4e6'); // edge shine
   } else if (offHand === 'arcane_grimoire') {
     px(0, 6, 3, 4, '#6d28d9'); // floating grimoire cover
     px(1, 7, 2, 2, '#38f6ff'); // glowing rune page
     px(1, 5, 1, 1, '#fde047'); // levitation spark
+  } else if (offHand === 'brawler_knuckle') {
+    px(0, 8, 3, 2, '#f59e0b'); // brass knuckle
+    px(0, 7, 3, 1, '#fef08a'); // impact glow
+  } else if (offHand === 'gunner_submachine') {
+    px(0, 8, 4, 2, '#22d3ee'); // off-hand pulse SMG
+    px(0, 7, 2, 1, '#f43f5e'); // laser sight
+  } else if (offHand === 'holy_censer') {
+    px(0, 6, 4, 5, '#fef3c7'); // sacred relic shield
+    px(1, 7, 2, 3, '#f59e0b'); // gold cross core
+    px(1, 6, 2, 1, '#ffffff');
   }
 
   // Weapon layer on right hand
@@ -1220,10 +1264,18 @@ function drawGearOverlay(
     px(1, 5, 1, 3, '#f0abfc'); // left glowing edge
     px(14, 7, 2, 3, '#a855f7'); // right shadow claw
     px(14, 5, 1, 3, '#f0abfc'); // right glowing edge
+  } else if (weapon === 'night_blade') {
+    px(12, 9, 2, 1, '#7c3aed'); // shadow fang hilt
+    px(13, 2, 1, 7, '#a855f7'); // guillotine violet blade
+    px(14, 1, 1, 6, '#38f6ff'); // venomous glowing edge
   } else if (weapon === 'holy_mace') {
     px(13, 4, 1, 8, '#f59e0b'); // golden mace shaft
     px(12, 2, 3, 2, '#fde047'); // radiant cross head
     px(13, 1, 1, 4, '#ffffff'); // holy cross light
+  } else if (weapon === 'seraph_staff') {
+    px(13, 3, 1, 10, '#fbbf24'); // archangel golden scepter
+    px(11, 1, 5, 2, '#fef08a'); // seraph wings
+    px(13, 0, 1, 4, '#ffffff'); // divine beacon
   }
 }
 

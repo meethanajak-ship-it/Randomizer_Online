@@ -1,6 +1,7 @@
 import {
   HOTBAR_SLOT_COUNT,
   ITEMS,
+  JOBS,
   MODIFIER_KEYS,
   canJobEquip,
   mergeModifiers,
@@ -249,9 +250,15 @@ export function InventoryPanel({
                 const def = ITEMS[entry.itemId];
                 const isEquip = def.effect.type === 'equip';
                 const isConsumable =
-                  def.effect.type === 'heal_hp' || def.effect.type === 'heal_sp';
+                  def.effect.type === 'heal_hp' ||
+                  def.effect.type === 'heal_sp' ||
+                  def.effect.type === 'heal_both';
                 const canEquipForJob =
                   def.effect.type === 'equip' && canJobEquip(selfState.job, def.effect.jobs);
+                const requiredJobName =
+                  def.effect.type === 'equip' && def.effect.jobs[0]
+                    ? JOBS[def.effect.jobs[0]].nameTh
+                    : null;
                 const slotMeta =
                   def.effect.type === 'equip' ? SLOT_LABELS[def.effect.slot] : null;
 
@@ -282,6 +289,22 @@ export function InventoryPanel({
                             {entry.equipped && (
                               <span className="rounded bg-cyan-500/25 px-1.5 py-0.2 text-[9px] font-black text-cyan-200">
                                 สวมใส่อยู่
+                              </span>
+                            )}
+                            {isEquip && requiredJobName && (
+                              <span
+                                className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                                  canEquipForJob
+                                    ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300'
+                                    : 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
+                                }`}
+                              >
+                                {canEquipForJob ? `สาย ${requiredJobName}` : `🔒 เฉพาะ ${requiredJobName}`}
+                              </span>
+                            )}
+                            {isConsumable && (
+                              <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.2 text-[9px] font-bold text-emerald-300">
+                                ใช้ได้ทุกอาชีพ
                               </span>
                             )}
                           </div>

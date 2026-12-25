@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ITEMS,
+  JOBS,
   MAX_UPGRADE_LEVEL,
   MODIFIER_KEYS,
   NPCS,
@@ -12,6 +13,7 @@ import {
   upgradeSuccessRate,
 } from '@game/shared';
 import type {
+  EquipSlot,
   ItemId,
   ModifierKey,
   Modifiers,
@@ -31,6 +33,17 @@ interface NpcShopModalProps {
 }
 
 type ShopTab = 'buy' | 'sell' | 'upgrade';
+
+const SLOT_BADGE: Readonly<Record<EquipSlot, string>> = {
+  head: '🪖 หมวก',
+  body: '👕 เสื้อ',
+  gloves: '🧤 ถุงมือ',
+  legs: '👖 กางเกง',
+  boots: '👢 รองเท้า',
+  main_hand: '⚔️ มือขวา',
+  off_hand: '🛡️ มือซ้าย',
+  accessory: '💍 ประดับ',
+};
 
 const MOD_LABELS: Readonly<Record<ModifierKey, string>> = {
   str: 'STR',
@@ -67,7 +80,11 @@ function formatMods(mods: Modifiers): string {
 export function NpcShopModal({ socket, selfState, npcId, onClose }: NpcShopModalProps) {
   const merchant = NPCS[npcId];
   const canUpgrade = merchant.canUpgrade === true;
+  const hasClassEquipment = merchant.shopItems.some((id) => ITEMS[id].effect.type === 'equip');
   const [tab, setTab] = useState<ShopTab>(() => (merchant.role === 'blacksmith' ? 'upgrade' : 'buy'));
+  const [filterMyClassOnly, setFilterMyClassOnly] = useState<boolean>(
+    () => merchant.role === 'weapon_shop' || merchant.role === 'armor_shop',
+  );
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [selectedUpgradeId, setSelectedUpgradeId] = useState<ItemId | null>(() => {
@@ -274,77 +291,151 @@ export function NpcShopModal({ socket, selfState, npcId, onClose }: NpcShopModal
         <div className="mt-4 flex-1 overflow-y-auto pr-1">
           {/* BUY TAB */}
           {tab === 'buy' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {merchant.shopItems.map((itemId) => {
-                const def = ITEMS[itemId];
-                const price = def.buyPrice ?? 0;
-                const owned = selfState.inventory.find((e) => e.itemId === itemId)?.quantity ?? 0;
-                const alreadyOwnedGear = !def.stackable && owned >= 1;
-                const canAfford1 = !busy && !alreadyOwnedGear && selfState.gold >= price;
-                const canAfford5 = !busy && def.stackable && selfState.gold >= price * 5;
-                const isJobCompatible =
-                  def.effect.type !== 'equip' || canJobEquip(selfState.job, def.effect.jobs);
+            <div className="space-y-3">
+              {hasClassEquipment && (
+                <div className="rounded-xl border border-cyan-500/35 bg-cyan-950/20 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-cyan-200">
+                    <span className="font-bold">🔒 กฎอุปกรณ์ประจำอาชีพ:</span>{' '}
+                    สวมใส่ได้เฉพาะสาย <span className="font-black text-white">{JOBS[JOBS[selfState.job].family].nameTh}</span> (ยา/ไอเทมใช้งานใช้ได้ทุกอาชีพ)
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFilterMyClassOnly(true)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                        filterMyClassOnly
+                          ? 'bg-cyan-500 text-slate-950'
+                          : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      เฉพาะสายอาชีพฉัน
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilterMyClassOnly(false)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                        !filterMyClassOnly
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      แสดงทั้งหมด ({merchant.shopItems.length})
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                return (
-                  <div
-                    key={itemId}
-                    className="rounded-xl border border-slate-800 bg-slate-900/75 p-3.5 flex flex-col justify-between gap-2.5"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {merchant.shopItems
+                  .filter((itemId) => {
+                    if (!filterMyClassOnly) return true;
+                    const eff = ITEMS[itemId].effect;
+                    return eff.type !== 'equip' || canJobEquip(selfState.job, eff.jobs);
+                  })
+                  .map((itemId) => {
+                    const def = ITEMS[itemId];
+                    const price = def.buyPrice ?? 0;
+                    const owned = selfState.inventory.find((e) => e.itemId === itemId)?.quantity ?? 0;
+                    const alreadyOwnedGear = !def.stackable && owned >= 1;
+                    const canAfford1 = !busy && !alreadyOwnedGear && selfState.gold >= price;
+                    const canAfford5 = !busy && def.stackable && selfState.gold >= price * 5;
+                    const isEquip = def.effect.type === 'equip';
+                    const isConsumable =
+                      def.effect.type === 'heal_hp' ||
+                      def.effect.type === 'heal_sp' ||
+                      def.effect.type === 'heal_both';
+                    const isJobCompatible =
+                      def.effect.type !== 'equip' || canJobEquip(selfState.job, def.effect.jobs);
+                    const requiredJobName =
+                      def.effect.type === 'equip' && def.effect.jobs[0]
+                        ? JOBS[def.effect.jobs[0]].nameTh
+                        : null;
+
+                    return (
+                      <div
+                        key={itemId}
+                        className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
+                          isEquip && !isJobCompatible
+                            ? 'border-rose-900/60 bg-slate-900/45 opacity-80'
+                            : 'border-slate-800 bg-slate-900/75'
+                        }`}
+                      >
                         <div>
-                          <div className="text-sm font-black text-white flex items-center gap-1.5">
-                            {def.name}
-                            {owned > 0 && (
-                              <span className="rounded bg-slate-800 px-1.5 py-0.2 text-[10px] font-mono text-cyan-300">
-                                มี ×{owned}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-400">{def.nameTh}</div>
-                        </div>
-                        <span className="rounded-lg bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-xs font-black text-amber-300 shrink-0">
-                          {price.toLocaleString()} G
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs text-slate-300">{def.description}</p>
-                      {def.effect.type === 'equip' && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span className="rounded bg-cyan-950/60 border border-cyan-500/30 px-2 py-0.5 text-cyan-200">
-                            {formatMods(def.effect.bonus)}
-                          </span>
-                          {!isJobCompatible && (
-                            <span className="rounded bg-rose-950/60 border border-rose-500/30 px-2 py-0.5 text-rose-300">
-                              ต่างอาชีพ
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-sm font-black text-white flex items-center gap-1.5 flex-wrap">
+                                {def.effect.type === 'equip' && (
+                                  <span className="rounded bg-slate-800 border border-slate-700 px-1.5 py-0.2 text-[10px] font-bold text-amber-200">
+                                    {SLOT_BADGE[def.effect.slot]}
+                                  </span>
+                                )}
+                                <span>{def.name}</span>
+                                {owned > 0 && (
+                                  <span className="rounded bg-slate-800 px-1.5 py-0.2 text-[10px] font-mono text-cyan-300">
+                                    มี ×{owned}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-400">{def.nameTh}</div>
+                            </div>
+                            <span className="rounded-lg bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-xs font-black text-amber-300 shrink-0">
+                              {price.toLocaleString()} G
                             </span>
+                          </div>
+                          <p className="mt-1.5 text-xs text-slate-300">{def.description}</p>
+                          {def.effect.type === 'equip' && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="rounded bg-cyan-950/60 border border-cyan-500/30 px-2 py-0.5 text-cyan-200">
+                                {formatMods(def.effect.bonus)}
+                              </span>
+                              {requiredJobName && (
+                                <span
+                                  className={`rounded px-2 py-0.5 font-bold ${
+                                    isJobCompatible
+                                      ? 'bg-emerald-950/60 border border-emerald-500/40 text-emerald-300'
+                                      : 'bg-rose-950/60 border border-rose-500/40 text-rose-300'
+                                  }`}
+                                >
+                                  {isJobCompatible
+                                    ? `✅ เฉพาะสาย ${requiredJobName}`
+                                    : `🔒 ใส่ไม่ได้ (เฉพาะ ${requiredJobName})`}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {isConsumable && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="rounded bg-emerald-950/60 border border-emerald-500/40 px-2 py-0.5 font-bold text-emerald-300">
+                                ✅ ไอเทมใช้งาน ใช้ได้ทุกอาชีพ
+                              </span>
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
 
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                      {def.stackable && (
-                        <button
-                          type="button"
-                          disabled={!canAfford5}
-                          onClick={() => void handleBuy(itemId, 5)}
-                          className="rounded-lg border border-amber-400/45 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-35 cursor-pointer"
-                        >
-                          ซื้อ ×5 ({(price * 5).toLocaleString()} G)
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={!canAfford1}
-                        onClick={() => void handleBuy(itemId, 1)}
-                        className="rounded-lg bg-gradient-to-r from-amber-500 to-fuchsia-600 px-3.5 py-1.5 text-xs font-black text-white hover:brightness-110 disabled:opacity-35 cursor-pointer"
-                      >
-                        {alreadyOwnedGear ? 'มีในกระเป๋าแล้ว' : 'ซื้อ ×1'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                          {def.stackable && (
+                            <button
+                              type="button"
+                              disabled={!canAfford5}
+                              onClick={() => void handleBuy(itemId, 5)}
+                              className="rounded-lg border border-amber-400/45 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-35 cursor-pointer"
+                            >
+                              ซื้อ ×5 ({(price * 5).toLocaleString()} G)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={!canAfford1}
+                            onClick={() => void handleBuy(itemId, 1)}
+                            className="rounded-lg bg-gradient-to-r from-amber-500 to-fuchsia-600 px-3.5 py-1.5 text-xs font-black text-white hover:brightness-110 disabled:opacity-35 cursor-pointer"
+                          >
+                            {alreadyOwnedGear ? 'มีในกระเป๋าแล้ว' : 'ซื้อ ×1'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           )}
 

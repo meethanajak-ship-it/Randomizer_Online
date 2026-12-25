@@ -92,17 +92,7 @@ create trigger characters_set_updated_at
 create table if not exists public.inventories (
   id             uuid primary key default gen_random_uuid(),
   character_id   uuid not null references public.characters (id) on delete cascade,
-  item_id        text not null constraint inventories_item_id_check check (item_id in (
-                   'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
-                   'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
-                   'samurai_armor', 'cyber_cloak', 'chaos_dice',
-                   'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger',
-                   'shadow_katar', 'holy_mace',
-                   'iron_kabuto', 'neon_visor', 'power_gauntlets', 'cyber_gloves',
-                   'ronin_hakama', 'tech_greaves', 'wind_boots', 'hover_boots',
-                   'aegis_buckler', 'shadow_wakizashi', 'arcane_grimoire',
-                   'crimson_ring', 'cyber_amulet'
-                 )),
+  item_id        text not null constraint inventories_item_id_check check (item_id ~ '^[a-z0-9_]{2,48}$'),
   quantity       integer  not null check (quantity > 0 and quantity <= 999),
   equipped       boolean  not null default false,
   upgrade_level  smallint not null default 0 check (upgrade_level between 0 and 10),
@@ -116,17 +106,7 @@ create table if not exists public.inventories (
 alter table public.inventories
   add column if not exists upgrade_level smallint not null default 0 check (upgrade_level between 0 and 10);
 alter table public.inventories drop constraint if exists inventories_item_id_check;
-alter table public.inventories add constraint inventories_item_id_check check (item_id in (
-  'red_potion', 'energy_drink', 'slime_core', 'cyber_chip',
-  'cursed_talisman', 'laser_katana', 'plasma_staff', 'neon_blaster',
-  'samurai_armor', 'cyber_cloak', 'chaos_dice',
-  'ronin_blade', 'apprentice_wand', 'arcade_pistol', 'rift_dagger',
-  'shadow_katar', 'holy_mace',
-  'iron_kabuto', 'neon_visor', 'power_gauntlets', 'cyber_gloves',
-  'ronin_hakama', 'tech_greaves', 'wind_boots', 'hover_boots',
-  'aegis_buckler', 'shadow_wakizashi', 'arcane_grimoire',
-  'crimson_ring', 'cyber_amulet'
-));
+alter table public.inventories add constraint inventories_item_id_check check (item_id ~ '^[a-z0-9_]{2,48}$');
 
 create index if not exists inventories_character_id_idx on public.inventories (character_id);
 

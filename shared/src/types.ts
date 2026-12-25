@@ -229,39 +229,85 @@ export const SKILL_IDS = [
 export type SkillId = (typeof SKILL_IDS)[number];
 
 export const ITEM_IDS = [
+  // Universal Consumables (8 — usable by ALL classes!)
   'red_potion',
+  'hi_potion',
+  'mega_potion',
   'energy_drink',
+  'mana_serum',
+  'cyber_ramen',
+  'sakura_mochi',
+  'multiverse_elixir',
+  // Etc & Special
   'slime_core',
   'cyber_chip',
-  'cursed_talisman',
-  'laser_katana',
-  'plasma_staff',
-  'neon_blaster',
-  'samurai_armor',
-  'cyber_cloak',
   'chaos_dice',
-  'ronin_blade',
-  'apprentice_wand',
-  'arcade_pistol',
+  // === 1. Rookie Brawler / Super Brawler / Hyper Novice (drifter) — 9 slots ===
   'rift_dagger',
-  'shadow_katar',
-  'holy_mace',
-  // 5-piece Armor Set pieces (Head, Gloves, Legs, Boots)
-  'iron_kabuto',
-  'neon_visor',
-  'power_gauntlets',
-  'cyber_gloves',
-  'ronin_hakama',
-  'tech_greaves',
-  'wind_boots',
-  'hover_boots',
-  // Off-Hand Weapons / Shields (Left Hand)
+  'brawler_knuckle',
+  'brawler_bandana',
+  'brawler_jacket',
+  'brawler_wraps',
+  'brawler_jeans',
+  'brawler_sneakers',
+  'brawler_dogtag',
+  'brawler_charm',
+  // === 2. Samurai Knight / Rune Knight / Dragon Knight (samurai) — 9 slots + high-tier ===
+  'ronin_blade',
+  'laser_katana',
   'aegis_buckler',
-  'shadow_wakizashi',
-  'arcane_grimoire',
-  // Accessories (Equip up to 2 simultaneously)
+  'samurai_wakizashi',
+  'iron_kabuto',
+  'samurai_armor',
+  'power_gauntlets',
+  'ronin_hakama',
+  'samurai_greaves',
   'crimson_ring',
+  'samurai_crest',
+  // === 3. Cyber Mage / High Wizard / Quantum Warlock (cybermage) — 9 slots + high-tier ===
+  'apprentice_wand',
+  'plasma_staff',
+  'arcane_grimoire',
+  'mage_circlet',
+  'cyber_cloak',
+  'cyber_gloves',
+  'mage_slacks',
+  'mage_treads',
   'cyber_amulet',
+  'cursed_talisman',
+  // === 4. Neon Gunner / Cyber Sniper / Windhawk (gunner) — 9 slots + high-tier ===
+  'arcade_pistol',
+  'neon_blaster',
+  'gunner_submachine',
+  'neon_visor',
+  'gunner_coat',
+  'gunner_bracers',
+  'tech_greaves',
+  'hover_boots',
+  'gunner_scope',
+  'gunner_battery',
+  // === 5. Shadow Thief / Assassin Cross / Guillotine Cross (assassin) — 9 slots + high-tier ===
+  'shadow_katar',
+  'night_blade',
+  'shadow_wakizashi',
+  'assassin_hood',
+  'assassin_garb',
+  'assassin_claws',
+  'assassin_leggings',
+  'wind_boots',
+  'assassin_fang',
+  'assassin_signet',
+  // === 6. Cyber Acolyte / High Priest / Arch Bishop (acolyte) — 9 slots + high-tier ===
+  'holy_mace',
+  'seraph_staff',
+  'holy_censer',
+  'acolyte_mitre',
+  'acolyte_robe',
+  'acolyte_mitts',
+  'acolyte_trousers',
+  'acolyte_sandals',
+  'holy_rosary',
+  'angel_feather',
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -712,6 +758,7 @@ export type ItemCategory = 'consumable' | 'etc' | 'equipment' | 'special';
 export type ItemEffect =
   | { type: 'heal_hp'; amount: number }
   | { type: 'heal_sp'; amount: number }
+  | { type: 'heal_both'; hpAmount: number; spAmount: number }
   | { type: 'equip'; slot: EquipSlot; bonus: Modifiers; jobs: readonly JobId[] }
   | { type: 'reroll_affix' }
   | { type: 'none' };

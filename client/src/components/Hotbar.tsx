@@ -62,38 +62,73 @@ const SKILL_ICON: Readonly<Record<SkillId, string>> = {
   judex_nova: '☀️',
 };
 
-const ITEM_ICON: Readonly<Record<ItemId, string>> = {
-  red_potion: '🧪',
-  energy_drink: '🔋',
-  slime_core: '🟢',
-  cyber_chip: '💾',
-  cursed_talisman: '🧿',
-  laser_katana: '🗡️',
-  plasma_staff: '🪄',
-  neon_blaster: '🔫',
-  samurai_armor: '🛡️',
-  cyber_cloak: '🧥',
-  chaos_dice: '🎲',
-  ronin_blade: '⚔️',
-  apprentice_wand: '✨',
-  arcade_pistol: '🔫',
-  rift_dagger: '🗡️',
-  shadow_katar: '🗡️',
-  holy_mace: '✝️',
-  iron_kabuto: '🪖',
-  neon_visor: '🕶️',
-  power_gauntlets: '🧤',
-  cyber_gloves: '🧤',
-  ronin_hakama: '👖',
-  tech_greaves: '👖',
-  wind_boots: '👢',
-  hover_boots: '👢',
-  aegis_buckler: '🛡️',
-  shadow_wakizashi: '⚔️',
-  arcane_grimoire: '📖',
-  crimson_ring: '💍',
-  cyber_amulet: '📿',
-};
+function getItemIcon(itemId: ItemId): string {
+  switch (itemId) {
+    case 'red_potion':
+      return '🧪';
+    case 'hi_potion':
+      return '🩸';
+    case 'mega_potion':
+      return '💉';
+    case 'energy_drink':
+      return '🔋';
+    case 'mana_serum':
+      return '💠';
+    case 'cyber_ramen':
+      return '🍜';
+    case 'sakura_mochi':
+      return '🍱';
+    case 'multiverse_elixir':
+      return '🏺';
+    case 'slime_core':
+      return '🟢';
+    case 'cyber_chip':
+      return '💾';
+    case 'chaos_dice':
+      return '🎲';
+    case 'neon_visor':
+      return '🕶️';
+    case 'arcane_grimoire':
+      return '📖';
+    case 'arcade_pistol':
+    case 'neon_blaster':
+    case 'gunner_submachine':
+      return '🔫';
+    case 'apprentice_wand':
+    case 'plasma_staff':
+    case 'seraph_staff':
+      return '🪄';
+    case 'holy_mace':
+      return '✝️';
+    case 'cursed_talisman':
+      return '🧿';
+    case 'cyber_amulet':
+    case 'holy_rosary':
+      return '📿';
+    default: {
+      const eff = ITEMS[itemId].effect;
+      if (eff.type !== 'equip') return '📦';
+      switch (eff.slot) {
+        case 'head':
+          return '🪖';
+        case 'body':
+          return '👕';
+        case 'gloves':
+          return '🧤';
+        case 'legs':
+          return '👖';
+        case 'boots':
+          return '👢';
+        case 'main_hand':
+          return '⚔️';
+        case 'off_hand':
+          return '🛡️';
+        case 'accessory':
+          return '💍';
+      }
+    }
+  }
+}
 
 export function Hotbar({
   selfState,
@@ -123,7 +158,10 @@ export function Hotbar({
 
   const assignableItems = selfState.inventory.filter((entry) => {
     const eff = ITEMS[entry.itemId].effect.type;
-    return entry.quantity > 0 && (eff === 'heal_hp' || eff === 'heal_sp' || eff === 'equip');
+    return (
+      entry.quantity > 0 &&
+      (eff === 'heal_hp' || eff === 'heal_sp' || eff === 'heal_both' || eff === 'equip')
+    );
   });
 
   const handleAssign = (slot: HotbarSlot): void => {
@@ -225,7 +263,7 @@ export function Hotbar({
                     className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1.5 text-left hover:border-amber-400/60 hover:bg-slate-800 cursor-pointer"
                   >
                     <span className="font-bold text-white truncate">
-                      {ITEM_ICON[entry.itemId]}{' '}
+                      {getItemIcon(entry.itemId)}{' '}
                       <span className="text-amber-300">{plus}</span>
                       {def.name}{' '}
                       <span className="text-[10px] text-slate-400">({def.nameTh})</span>
@@ -363,7 +401,7 @@ export function Hotbar({
               {isEquipped && (
                 <span className="absolute top-0.5 right-1 h-1.5 w-1.5 rounded-full bg-cyan-300" />
               )}
-              <span className="text-base leading-none">{ITEM_ICON[slot.itemId]}</span>
+              <span className="text-base leading-none">{getItemIcon(slot.itemId)}</span>
               <span className="absolute bottom-0.5 right-1 text-[8px] font-mono font-bold text-cyan-200">
                 {isEquip ? (upgradeLv > 0 ? `+${upgradeLv}` : 'EQ') : `×${qty}`}
               </span>

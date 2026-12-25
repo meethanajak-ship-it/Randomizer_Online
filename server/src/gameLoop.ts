@@ -595,7 +595,7 @@ export class GameLoop {
         }
       } else {
         const eff = ITEMS[slot.itemId].effect.type;
-        if (eff !== 'heal_hp' && eff !== 'heal_sp' && eff !== 'equip') {
+        if (eff !== 'heal_hp' && eff !== 'heal_sp' && eff !== 'heal_both' && eff !== 'equip') {
           return { ok: false, error: 'ไอเทมนี้ไม่สามารถวางในช่องคีย์ลัดได้' };
         }
       }

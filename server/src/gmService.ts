@@ -21,6 +21,7 @@ import {
   MUTATION_TYPES,
   STAT_KEYS,
   clamp,
+  getClassEquipmentIds,
   isAffixId,
   isFieldEventId,
   isItemId,
@@ -199,29 +200,17 @@ export async function executeGmCommand(
         };
 
         giveOrUpgrade('red_potion', 50, 0);
+        giveOrUpgrade('hi_potion', 50, 0);
+        giveOrUpgrade('mega_potion', 50, 0);
         giveOrUpgrade('energy_drink', 50, 0);
+        giveOrUpgrade('mana_serum', 50, 0);
+        giveOrUpgrade('cyber_ramen', 50, 0);
+        giveOrUpgrade('sakura_mochi', 50, 0);
+        giveOrUpgrade('multiverse_elixir', 50, 0);
         giveOrUpgrade('chaos_dice', 50, 0);
-        giveOrUpgrade('laser_katana', 1, 10);
-        giveOrUpgrade('plasma_staff', 1, 10);
-        giveOrUpgrade('neon_blaster', 1, 10);
-        giveOrUpgrade('shadow_katar', 1, 10);
-        giveOrUpgrade('holy_mace', 1, 10);
-        giveOrUpgrade('aegis_buckler', 1, 10);
-        giveOrUpgrade('shadow_wakizashi', 1, 10);
-        giveOrUpgrade('arcane_grimoire', 1, 10);
-        giveOrUpgrade('iron_kabuto', 1, 10);
-        giveOrUpgrade('neon_visor', 1, 10);
-        giveOrUpgrade('samurai_armor', 1, 10);
-        giveOrUpgrade('cyber_cloak', 1, 10);
-        giveOrUpgrade('power_gauntlets', 1, 10);
-        giveOrUpgrade('cyber_gloves', 1, 10);
-        giveOrUpgrade('ronin_hakama', 1, 10);
-        giveOrUpgrade('tech_greaves', 1, 10);
-        giveOrUpgrade('wind_boots', 1, 10);
-        giveOrUpgrade('hover_boots', 1, 10);
-        giveOrUpgrade('crimson_ring', 1, 10);
-        giveOrUpgrade('cyber_amulet', 1, 10);
-        giveOrUpgrade('cursed_talisman', 1, 10);
+        for (const classGearId of getClassEquipmentIds(JOBS[p.job].family)) {
+          giveOrUpgrade(classGearId, 1, 10);
+        }
         p.hp = 999_999;
         p.sp = 999_999;
       });

@@ -428,7 +428,11 @@ export class CombatManager {
     if (player.state === 'dead') return false;
 
     const def = ITEMS[itemId];
-    if (def.effect.type !== 'heal_hp' && def.effect.type !== 'heal_sp') {
+    if (
+      def.effect.type !== 'heal_hp' &&
+      def.effect.type !== 'heal_sp' &&
+      def.effect.type !== 'heal_both'
+    ) {
       ctx.callbacks.onNotice?.(
         player.socketId,
         'invalid_intent',
@@ -450,14 +454,24 @@ export class CombatManager {
     }
 
     let restored = 0;
+    let displayAmount = 0;
     if (def.effect.type === 'heal_hp') {
       const prevHp = player.hp;
       player.hp = Math.min(player.derived.maxHp, player.hp + def.effect.amount);
       restored = player.hp - prevHp;
-    } else {
+      displayAmount = def.effect.amount;
+    } else if (def.effect.type === 'heal_sp') {
       const prevSp = player.sp;
       player.sp = Math.min(player.derived.maxSp, player.sp + def.effect.amount);
       restored = player.sp - prevSp;
+      displayAmount = def.effect.amount;
+    } else {
+      const prevHp = player.hp;
+      const prevSp = player.sp;
+      player.hp = Math.min(player.derived.maxHp, player.hp + def.effect.hpAmount);
+      player.sp = Math.min(player.derived.maxSp, player.sp + def.effect.spAmount);
+      restored = player.hp - prevHp + (player.sp - prevSp);
+      displayAmount = def.effect.hpAmount;
     }
 
     const nextQty = invEntry.quantity - 1;
@@ -473,7 +487,7 @@ export class CombatManager {
       sourceId: player.characterId,
       targetId: player.characterId,
       targetKind: 'player',
-      amount: restored > 0 ? restored : def.effect.amount,
+      amount: restored > 0 ? restored : displayAmount,
       crit: false,
       miss: false,
       heal: true,

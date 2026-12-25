@@ -172,6 +172,7 @@ export function GameWorldScreen({
   const initialSnapshotRef = useRef<WorldSnapshot | null>(initialSnapshot);
   const selectedMonsterIdRef = useRef<string | null>(null);
   const damageSeqRef = useRef<number>(0);
+  const lastSkillVfxAtRef = useRef<Map<string, number>>(new Map());
   const serverClockOffsetRef = useRef<number>(0);
   const seenTelegraphIdsRef = useRef<Set<string>>(new Set());
 
@@ -562,6 +563,22 @@ export function GameWorldScreen({
         );
       }
 
+      if (event.skillId !== null) {
+        const vfxKey = `${event.sourceId}:${event.skillId}`;
+        const nowMs = performance.now();
+        const skillDef = SKILLS[event.skillId];
+        const minGapMs = skillDef.aoeRadius ? 120 : 25;
+        const prevMs = lastSkillVfxAtRef.current.get(vfxKey) ?? 0;
+        if (nowMs - prevMs >= minGapMs) {
+          lastSkillVfxAtRef.current.set(vfxKey, nowMs);
+          engine.triggerSkillVfx(event.skillId, event.sourceId, event.x, event.z);
+        } else if (!event.miss) {
+          engine.triggerHitSpark(event.x, event.z, event.crit);
+        }
+      } else if (!event.miss && !event.heal) {
+        engine.triggerHitSpark(event.x, event.z, event.crit);
+      }
+
       const pt = engine.projectWorldPoint(event.x, 1.55, event.z);
       if (!pt.visible) return;
 
@@ -599,6 +616,7 @@ export function GameWorldScreen({
     };
 
     const handleCastStart = (event: CastEvent): void => {
+      engineRef.current?.startCastVfx(event.casterId, event.skillId, event.durationMs);
       if (event.casterId === selfState.characterId) {
         soundEngine.play('castStart');
         setLocalCast({
@@ -610,6 +628,7 @@ export function GameWorldScreen({
     };
 
     const handleCastCancel = (payload: { casterId: string }): void => {
+      engineRef.current?.cancelCastVfx(payload.casterId);
       if (payload.casterId === selfState.characterId) setLocalCast(null);
     };
 

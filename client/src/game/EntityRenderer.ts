@@ -455,6 +455,18 @@ export class EntityRenderer {
     return bestId;
   }
 
+  getEntityPosition(id: string): { readonly x: number; readonly z: number } | null {
+    const player = this.playerVisuals.get(id);
+    if (player) {
+      return { x: player.mesh.position.x, z: player.mesh.position.z };
+    }
+    const monster = this.monsterVisuals.get(id);
+    if (monster) {
+      return { x: monster.mesh.position.x, z: monster.mesh.position.z };
+    }
+    return null;
+  }
+
   triggerHitFlash(targetId: string, kind: 'damage' | 'crit' | 'heal'): void {
     const colorHex = kind === 'heal' ? '#34d399' : kind === 'crit' ? '#fde047' : '#ff6b6b';
     const player = this.playerVisuals.get(targetId);

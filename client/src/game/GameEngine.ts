@@ -16,6 +16,7 @@ import type {
   FieldEventId,
   MapId,
   NpcId,
+  SkillId,
   Vec2,
   WarpPortalId,
   WorldSnapshot,
@@ -188,6 +189,27 @@ export class GameEngine {
 
   triggerHitFlash(targetId: string, kind: 'damage' | 'crit' | 'heal'): void {
     this.entities.triggerHitFlash(targetId, kind);
+  }
+
+  triggerSkillVfx(skillId: SkillId, sourceId: string, targetX: number, targetZ: number): void {
+    const origin = this.entities.getEntityPosition(sourceId);
+    const ox = origin ? origin.x : targetX;
+    const oz = origin ? origin.z : targetZ;
+    this.vfx.spawnSkillEffect(skillId, ox, oz, targetX, targetZ);
+  }
+
+  triggerHitSpark(x: number, z: number, crit: boolean): void {
+    this.vfx.spawnHitSpark(x, z, crit);
+  }
+
+  startCastVfx(casterId: string, skillId: SkillId, durationMs: number): void {
+    const pos = this.entities.getEntityPosition(casterId);
+    if (!pos) return;
+    this.vfx.startCastCircle(casterId, pos.x, pos.z, skillId, durationMs);
+  }
+
+  cancelCastVfx(casterId: string): void {
+    this.vfx.stopCastCircle(casterId);
   }
 
   projectWorldPoint(x: number, y: number, z: number): ScreenPoint {

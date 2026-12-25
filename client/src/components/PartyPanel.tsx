@@ -29,7 +29,6 @@ interface PartyPanelProps {
   readonly onlinePlayers: readonly OnlinePlayerSummary[];
   readonly approxServerNow: number;
   readonly pickerOpen: boolean;
-  readonly topOffsetClass?: string;
   readonly onTogglePicker: () => void;
   readonly onClearInvite: () => void;
   readonly onNotify: (message: string) => void;
@@ -44,7 +43,6 @@ export function PartyPanel({
   onlinePlayers,
   approxServerNow,
   pickerOpen,
-  topOffsetClass = 'top-[248px]',
   onTogglePicker,
   onClearInvite,
   onNotify,
@@ -161,8 +159,8 @@ export function PartyPanel({
 
   return (
     <>
-      {/* Left-Side Party HUD below Character HUD */}
-      <aside className={`pointer-events-auto absolute ${topOffsetClass} left-4 z-20 w-72 rounded-2xl border border-emerald-500/35 bg-slate-950/80 backdrop-blur-md p-3 shadow-xl`}>
+      {/* Left-Side Party HUD */}
+      <aside className="w-72 rounded-2xl border border-emerald-500/35 bg-slate-950/80 backdrop-blur-md p-3 shadow-xl">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-xs font-black text-emerald-300">

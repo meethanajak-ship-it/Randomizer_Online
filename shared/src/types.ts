@@ -1397,6 +1397,7 @@ export interface ClientToServerEvents {
   'party:leave': (ack: Ack<{ left: true }>) => void;
   'party:kick': (payload: { targetCharacterId: string }, ack: Ack<PartyState>) => void;
   'warp:use': (payload: { portalId: WarpPortalId }, ack: Ack<{ mapId: MapId }>) => void;
+  'map:travel': (payload: { targetMapId: MapId }, ack: Ack<{ mapId: MapId }>) => void;
   'skill:upgrade': (payload: { nodeId: SkillTreeNodeId }, ack: Ack<SelfState>) => void;
   'hotbar:set': (payload: { slotIndex: number; slot: HotbarSlot }, ack: Ack<SelfState>) => void;
   'quest:accept': (payload: { questId: QuestId }, ack: Ack<SelfState>) => void;

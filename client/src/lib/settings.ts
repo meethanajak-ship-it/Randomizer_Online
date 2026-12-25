@@ -38,13 +38,42 @@ export interface UiVisibilitySettings {
   readonly hotbar: boolean;
 }
 
+export type UiPanelKey = Exclude<keyof UiVisibilitySettings, 'hudVisible'>;
+
+export interface HudPanelLayout {
+  readonly dx: number;
+  readonly dy: number;
+  readonly scale: number;
+}
+
+export type HudLayoutMap = Readonly<Record<UiPanelKey, HudPanelLayout>>;
+
 export interface GameSettings {
   readonly audio: AudioSettings;
   readonly graphics: GraphicsSettings;
   readonly ui: UiVisibilitySettings;
+  readonly hudLocked: boolean;
+  readonly hudLayout: HudLayoutMap;
 }
 
-export type UiPanelKey = Exclude<keyof UiVisibilitySettings, 'hudVisible'>;
+export const HUD_SCALE_MIN = 0.65;
+export const HUD_SCALE_MAX = 1.45;
+
+export const DEFAULT_HUD_PANEL_LAYOUT: HudPanelLayout = {
+  dx: 0,
+  dy: 0,
+  scale: 1,
+};
+
+export const DEFAULT_HUD_LAYOUT: HudLayoutMap = {
+  characterHud: DEFAULT_HUD_PANEL_LAYOUT,
+  topRightBar: DEFAULT_HUD_PANEL_LAYOUT,
+  fieldBanner: DEFAULT_HUD_PANEL_LAYOUT,
+  questTracker: DEFAULT_HUD_PANEL_LAYOUT,
+  partyPanel: DEFAULT_HUD_PANEL_LAYOUT,
+  chatBox: DEFAULT_HUD_PANEL_LAYOUT,
+  hotbar: DEFAULT_HUD_PANEL_LAYOUT,
+};
 
 const SETTINGS_STORAGE_KEY = 'randomizer_online_settings_v1';
 const LEGACY_MUTE_KEY = 'randomizer_online_muted';
@@ -116,7 +145,24 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
     showFps: false,
   },
   ui: DEFAULT_UI_VISIBILITY,
+  hudLocked: false,
+  hudLayout: DEFAULT_HUD_LAYOUT,
 };
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+function parseHudPanelLayout(raw: unknown): HudPanelLayout {
+  if (typeof raw !== 'object' || raw === null) return DEFAULT_HUD_PANEL_LAYOUT;
+  const rec = raw as Record<string, unknown>;
+  const dx = Math.round(clampNumber(rec['dx'], -1600, 1600, 0));
+  const dy = Math.round(clampNumber(rec['dy'], -1200, 1200, 0));
+  const scale =
+    Math.round(clampNumber(rec['scale'], HUD_SCALE_MIN, HUD_SCALE_MAX, 1) * 100) / 100;
+  return { dx, dy, scale };
+}
 
 function clampPct(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -180,6 +226,10 @@ export function loadGameSettings(): GameSettings {
       typeof record['ui'] === 'object' && record['ui'] !== null
         ? (record['ui'] as Record<string, unknown>)
         : {};
+    const rawLayout =
+      typeof record['hudLayout'] === 'object' && record['hudLayout'] !== null
+        ? (record['hudLayout'] as Record<string, unknown>)
+        : {};
 
     return {
       audio: {
@@ -218,6 +268,16 @@ export function loadGameSettings(): GameSettings {
         partyPanel: asBool(rawUi['partyPanel'], DEFAULT_UI_VISIBILITY.partyPanel),
         chatBox: asBool(rawUi['chatBox'], DEFAULT_UI_VISIBILITY.chatBox),
         hotbar: asBool(rawUi['hotbar'], DEFAULT_UI_VISIBILITY.hotbar),
+      },
+      hudLocked: asBool(record['hudLocked'], DEFAULT_GAME_SETTINGS.hudLocked),
+      hudLayout: {
+        characterHud: parseHudPanelLayout(rawLayout['characterHud']),
+        topRightBar: parseHudPanelLayout(rawLayout['topRightBar']),
+        fieldBanner: parseHudPanelLayout(rawLayout['fieldBanner']),
+        questTracker: parseHudPanelLayout(rawLayout['questTracker']),
+        partyPanel: parseHudPanelLayout(rawLayout['partyPanel']),
+        chatBox: parseHudPanelLayout(rawLayout['chatBox']),
+        hotbar: parseHudPanelLayout(rawLayout['hotbar']),
       },
     };
   } catch {

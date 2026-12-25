@@ -924,7 +924,17 @@ export class GameLoop {
     if (now - player.lastWarpAt < WARP_COOLDOWN_MS) {
       return { ok: false, error: 'กรุณารอสักครู่ก่อนวาร์ปอีกครั้ง' };
     }
-    if (distance2D(player, portal) > portal.radius + 3.0) {
+    const bounds = MAPS[this.mapId].bounds;
+    const nearPortalCircle = distance2D(player, portal) <= portal.radius + 3.0;
+    const onNorthBorder =
+      portal.z < 0 &&
+      player.z <= bounds.minZ + 2.0 &&
+      Math.abs(player.x - portal.x) <= 8.5;
+    const onSouthBorder =
+      portal.z > 0 &&
+      player.z >= bounds.maxZ - 2.0 &&
+      Math.abs(player.x - portal.x) <= 8.5;
+    if (!nearPortalCircle && !onNorthBorder && !onSouthBorder) {
       return { ok: false, error: 'กรุณาเดินเข้าใกล้ประตูวาร์ปก่อนใช้งาน' };
     }
     return { ok: true, data: player };
@@ -1218,17 +1228,21 @@ export class GameLoop {
         }
       }
 
-      // Phase 8: Step-on Warp Portal trigger (with cooldown anti-bounce)
-      if (
-        this.callbacks.onPlayerWarp &&
-        player.state === 'moving' &&
-        now - player.lastWarpAt >= WARP_COOLDOWN_MS
-      ) {
+      // Phase 8+: Step-on Warp Portal & Wide Border Road Crossing (with cooldown anti-bounce)
+      if (this.callbacks.onPlayerWarp && now - player.lastWarpAt >= WARP_COOLDOWN_MS) {
         for (const portalId of WARP_PORTAL_IDS) {
           const portal = WARP_PORTALS[portalId];
           if (portal.fromMapId !== this.mapId) continue;
-          if (distance2D(player, portal) <= portal.radius) {
-            player.lastWarpAt = now;
+          const inPortalCircle = distance2D(player, portal) <= portal.radius + 0.8;
+          const isNorthBorderExit =
+            portal.z < 0 &&
+            player.z <= bounds.minZ + 1.5 &&
+            Math.abs(player.x - portal.x) <= 8.5;
+          const isSouthBorderExit =
+            portal.z > 0 &&
+            player.z >= bounds.maxZ - 1.5 &&
+            Math.abs(player.x - portal.x) <= 8.5;
+          if (inPortalCircle || isNorthBorderExit || isSouthBorderExit) {
             this.callbacks.onPlayerWarp(player, portalId);
             break;
           }

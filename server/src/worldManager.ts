@@ -368,6 +368,76 @@ export class WorldManager {
     return { ok: true, data: { mapId: targetLoop.mapId } };
   }
 
+  /**
+   * World Map Fast Travel between any overworld maps (`OVERWORLD_MAP_IDS`).
+   * Server-authoritative with anti-spam cooldown, safe-state check, and auto-save.
+   */
+  travelToMap(
+    characterId: string,
+    targetMapId: MapId,
+    now: number = Date.now(),
+  ): AckResult<{ mapId: MapId }> {
+    const fromMapId = this.playerMap.get(characterId);
+    if (!fromMapId) return { ok: false, error: 'ยังไม่เข้าสู่แผนที่' };
+
+    if (fromMapId === 'chaos_rift_arena') {
+      return { ok: false, error: 'ไม่สามารถวาร์ปจากแผนที่โลกขณะอยู่ในดันเจี้ยนได้ กรุณาออกดันเจี้ยนก่อน' };
+    }
+    if (!(OVERWORLD_MAP_IDS as readonly MapId[]).includes(targetMapId)) {
+      return { ok: false, error: 'แผนที่ปลายทางไม่รองรับการเดินทางจากแผนที่โลก' };
+    }
+    if (fromMapId === targetMapId) {
+      return { ok: false, error: 'คุณอยู่ในแผนที่นี้อยู่แล้ว' };
+    }
+
+    const sourceLoop = this.getMap(fromMapId);
+    const player = sourceLoop.getPlayer(characterId);
+    if (!player) return { ok: false, error: 'ไม่พบข้อมูลตัวละคร' };
+    if (player.state === 'dead') {
+      return { ok: false, error: 'ไม่สามารถวาร์ปขณะหมดสติได้' };
+    }
+    if (now - player.lastWarpAt < 2_500) {
+      return { ok: false, error: 'กรุณารอสักครู่ก่อนวาร์ปอีกครั้ง' };
+    }
+
+    const targetLoop = this.getMap(targetMapId);
+    const spawn = MAPS[targetMapId].playerSpawn;
+
+    const carriedSelf = sourceLoop.toSelfState(player);
+    const carriedPartyId = player.partyId;
+    const carriedUserId = player.userId;
+    const carriedSocketId = player.socketId;
+
+    sourceLoop.removePlayer(characterId, { keepParty: true });
+    const nextPlayer = targetLoop.addPlayer(
+      carriedUserId,
+      carriedSocketId,
+      { ...carriedSelf, mapId: targetMapId },
+      { x: spawn.x, z: spawn.z },
+      now,
+      { partyId: carriedPartyId, lastWarpAt: now },
+    );
+    this.playerMap.set(characterId, targetLoop.mapId);
+
+    const nextSelf = targetLoop.toSelfState(nextPlayer);
+    this.callbacks.onSaveCharacter?.(targetLoop.toPersistPayload(nextPlayer), 'warp');
+    this.callbacks.onSelfUpdate?.(carriedSocketId, nextSelf);
+
+    this.callbacks.onPlayerWarped?.({
+      characterId,
+      socketId: carriedSocketId,
+      fromRoom: mapRoomName(fromMapId),
+      toRoom: mapRoomName(targetLoop.mapId),
+      fromMapId,
+      toMapId: targetLoop.mapId,
+      selfState: nextSelf,
+      targetSnapshot: targetLoop.buildSnapshot(now),
+      sourceSnapshot: sourceLoop.playerCount() > 0 ? sourceLoop.buildSnapshot(now) : null,
+    });
+
+    return { ok: true, data: { mapId: targetLoop.mapId } };
+  }
+
   // --- Chaos Rift Dungeon (Solo / Party Instanced Wave Dungeon) ---
 
   enterRift(

@@ -11,6 +11,7 @@ import {
   isCraftRecipeId,
   isItemId,
   isJobId,
+  isMapId,
   isMountId,
   isQuestId,
   isRiftTierId,
@@ -611,6 +612,24 @@ export function attachSocketServer(
         return;
       }
       safeAck(ack, world.warpPlayer(charId, payload['portalId']));
+    });
+
+    socket.on('map:travel', (payload: unknown, ack) => {
+      const charId = socket.data.characterId;
+      if (!charId) {
+        safeAck(ack, { ok: false, error: 'ยังไม่เข้าสู่แผนที่' });
+        return;
+      }
+      if (!guardIntent(socket, 'economy')) {
+        safeAck(ack, { ok: false, error: 'วาร์ปถี่เกินไป กรุณารอสักครู่' });
+        return;
+      }
+      if (!isRecord(payload) || !isMapId(payload['targetMapId'])) {
+        flagTamper(socket, 'map:travel malformed');
+        safeAck(ack, { ok: false, error: 'รหัสแผนที่ปลายทางไม่ถูกต้อง' });
+        return;
+      }
+      safeAck(ack, world.travelToMap(charId, payload['targetMapId']));
     });
 
     socket.on('skill:upgrade', (payload: unknown, ack) => {

@@ -32,7 +32,7 @@ export function ChatBox({ history, inputRef, onFocusInput, onSendMessage, onHide
   };
 
   return (
-    <section className="pointer-events-auto absolute bottom-4 left-4 z-20 w-72 sm:w-80 rounded-2xl border border-slate-700/80 bg-slate-950/75 backdrop-blur-md p-3 shadow-xl">
+    <section className="w-72 sm:w-80 rounded-2xl border border-slate-700/80 bg-slate-950/75 backdrop-blur-md p-3 shadow-xl">
       <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-slate-800/80">
         <span className="text-[11px] font-black text-cyan-300">💬 แชต (Chat)</span>
         {onHide && (

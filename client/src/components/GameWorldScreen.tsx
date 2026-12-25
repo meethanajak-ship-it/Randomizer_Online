@@ -57,6 +57,7 @@ import {
 import { soundEngine } from '../lib/audio';
 import {
   DEFAULT_GAME_SETTINGS,
+  DEFAULT_HUD_LAYOUT,
   DEFAULT_UI_VISIBILITY,
   GRAPHICS_PRESETS,
   loadGameSettings,
@@ -65,6 +66,7 @@ import {
   type GameSettings,
   type GraphicsPreset,
   type GraphicsSettings,
+  type HudPanelLayout,
   type UiPanelKey,
   type UiVisibilitySettings,
 } from '../lib/settings';
@@ -72,6 +74,7 @@ import { requestWithAck, type GameClientSocket } from '../lib/socket';
 import { BankModal } from './BankModal';
 import { ChatBox } from './ChatBox';
 import { CraftingModal } from './CraftingModal';
+import { FloatingHudPanel } from './FloatingHudPanel';
 import { GmToolsDrawer } from './GmToolsDrawer';
 import { Hotbar, type LocalCastBar } from './Hotbar';
 import { HudOverlay, type LevelUpBannerState } from './HudOverlay';
@@ -86,6 +89,7 @@ import { RiftHudOverlay } from './RiftHudOverlay';
 import { SettingsModal, type AccountInfo } from './SettingsModal';
 import { SkillTreeModal } from './SkillTreeModal';
 import { StatusChaosModal } from './StatusChaosModal';
+import { WorldMapModal } from './WorldMapModal';
 
 interface GameWorldScreenProps {
   readonly socket: GameClientSocket;
@@ -229,6 +233,10 @@ export function GameWorldScreen({
   const lastSkillVfxAtRef = useRef<Map<string, number>>(new Map());
   const serverClockOffsetRef = useRef<number>(0);
   const seenTelegraphIdsRef = useRef<Set<string>>(new Set());
+  const selfPosRef = useRef<Vec2>({
+    x: MAPS[selfState.mapId].playerSpawn.x,
+    z: MAPS[selfState.mapId].playerSpawn.z,
+  });
 
   const [dayNight, setDayNight] = useState<DayNightMode>('day');
   const [settings, setSettings] = useState<GameSettings>(() => {
@@ -238,6 +246,11 @@ export function GameWorldScreen({
   });
   const [fps, setFps] = useState<number>(0);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [worldMapOpen, setWorldMapOpen] = useState<boolean>(false);
+  const [worldMapPlayerPos, setWorldMapPlayerPos] = useState<Vec2>(() => ({
+    x: MAPS[selfState.mapId].playerSpawn.x,
+    z: MAPS[selfState.mapId].playerSpawn.z,
+  }));
   const [statusModalOpen, setStatusModalOpen] = useState<boolean>(
     () => selfState.pendingAffix !== null,
   );
@@ -356,6 +369,49 @@ export function GameWorldScreen({
     });
   }, []);
 
+  const updateHudLayout = useCallback((panel: UiPanelKey, nextLayout: HudPanelLayout): void => {
+    setSettings((prev) => {
+      const next: GameSettings = {
+        ...prev,
+        hudLayout: {
+          ...prev.hudLayout,
+          [panel]: nextLayout,
+        },
+      };
+      saveGameSettings(next);
+      return next;
+    });
+  }, []);
+
+  const toggleHudLock = useCallback((): void => {
+    setSettings((prev) => {
+      const nextLocked = !prev.hudLocked;
+      const next: GameSettings = {
+        ...prev,
+        hudLocked: nextLocked,
+      };
+      saveGameSettings(next);
+      setNotice(
+        nextLocked
+          ? '🔒 ล็อกตำแหน่งและขนาดช่อง UI แล้ว'
+          : '🔓 ปลดล็อก UI แล้ว — ชี้เมาส์บนช่อง UI เพื่อลากย้ายหรือย่อ/ขยายขนาด',
+      );
+      return next;
+    });
+  }, []);
+
+  const resetHudLayout = useCallback((): void => {
+    setSettings((prev) => {
+      const next: GameSettings = {
+        ...prev,
+        hudLayout: DEFAULT_HUD_LAYOUT,
+      };
+      saveGameSettings(next);
+      return next;
+    });
+    setNotice('↺ รีเซ็ตตำแหน่งและขนาดช่อง UI ทั้งหมดเป็นค่าเริ่มต้นแล้ว');
+  }, []);
+
   const resetAllSettings = useCallback((): void => {
     setSettings(DEFAULT_GAME_SETTINGS);
     soundEngine.applySettings(DEFAULT_GAME_SETTINGS.audio);
@@ -376,7 +432,26 @@ export function GameWorldScreen({
     setCraftingOpen(false);
     setBankOpen(false);
     setSettingsOpen(false);
+    setWorldMapOpen(false);
   }, []);
+
+  const openWorldMap = useCallback((): void => {
+    stopKeyboardMovement();
+    closeAllModals();
+    setWorldMapPlayerPos({ ...selfPosRef.current });
+    setWorldMapOpen(true);
+  }, [closeAllModals, stopKeyboardMovement]);
+
+  const handleAutoWalkTo = useCallback(
+    (pos: Vec2, noticeText: string): void => {
+      stopKeyboardMovement();
+      setSelectedMonsterId(null);
+      engineRef.current?.setSelectedMonster(null);
+      socket.emit('move:to', pos);
+      setNotice(noticeText);
+    },
+    [socket, stopKeyboardMovement],
+  );
 
   const handleToggleMount = useCallback((): void => {
     soundEngine.unlock();
@@ -734,6 +809,10 @@ export function GameWorldScreen({
         );
       }
       engineRef.current?.pushSnapshot(snapshot);
+      const selfSnap = snapshot.players.find((p) => p.id === selfState.characterId);
+      if (selfSnap) {
+        selfPosRef.current = { x: selfSnap.x, z: selfSnap.z };
+      }
       setOnlineInMap(snapshot.players.length);
       setRiftStatus(snapshot.rift ?? null);
 
@@ -1046,6 +1125,16 @@ export function GameWorldScreen({
 
       if (event.code === 'KeyM') {
         event.preventDefault();
+        if (worldMapOpen) {
+          setWorldMapOpen(false);
+        } else {
+          openWorldMap();
+        }
+        return;
+      }
+
+      if (event.code === 'KeyN') {
+        event.preventDefault();
         toggleMute();
         return;
       }
@@ -1178,7 +1267,8 @@ export function GameWorldScreen({
           marketOpen ||
           craftingOpen ||
           bankOpen ||
-          settingsOpen
+          settingsOpen ||
+          worldMapOpen
         ) {
           closeAllModals();
           return;
@@ -1200,7 +1290,8 @@ export function GameWorldScreen({
         marketOpen ||
         craftingOpen ||
         bankOpen ||
-        settingsOpen
+        settingsOpen ||
+        worldMapOpen
       )
         return;
 
@@ -1279,6 +1370,8 @@ export function GameWorldScreen({
     craftingOpen,
     bankOpen,
     settingsOpen,
+    worldMapOpen,
+    openWorldMap,
     closeAllModals,
     handleToggleMount,
     toggleMute,
@@ -1594,6 +1687,8 @@ export function GameWorldScreen({
       <HudOverlay
         selfState={selfState}
         ui={settings.ui}
+        hudLayout={settings.hudLayout}
+        hudLocked={settings.hudLocked}
         onlineInMap={onlineInMap}
         monsterCount={monstersMeta.length}
         dayNight={dayNight}
@@ -1605,6 +1700,9 @@ export function GameWorldScreen({
         levelUpBanner={levelUpBanner}
         selectedMonster={selectedMonster}
         notice={notice}
+        onUpdateHudLayout={updateHudLayout}
+        onToggleHudLock={toggleHudLock}
+        onOpenWorldMap={openWorldMap}
         onToggleDayNight={() => setDayNight((prev) => (prev === 'day' ? 'night' : 'day'))}
         onToggleMute={toggleMute}
         onOpenSettings={() => {
@@ -1649,10 +1747,14 @@ export function GameWorldScreen({
       />
 
       {settings.ui.hudVisible && settings.ui.questTracker && (
-        <div
-          className={`pointer-events-none absolute right-4 z-20 flex flex-col items-end gap-2 ${
-            settings.ui.topRightBar ? 'top-[76px]' : 'top-4'
-          }`}
+        <FloatingHudPanel
+          panelKey="questTracker"
+          label="ติดตามเควส"
+          anchorClass={`right-4 ${settings.ui.topRightBar ? 'top-[86px]' : 'top-4'}`}
+          transformOrigin="top right"
+          layout={settings.hudLayout.questTracker}
+          locked={settings.hudLocked}
+          onChangeLayout={updateHudLayout}
         >
           <QuestMiniTracker
             selfState={selfState}
@@ -1663,46 +1765,76 @@ export function GameWorldScreen({
             }}
             onHide={() => updateUiSettings({ questTracker: false })}
           />
-        </div>
+        </FloatingHudPanel>
       )}
 
       {settings.ui.hudVisible && settings.ui.partyPanel && (
-        <PartyPanel
-          socket={socket}
-          selfCharacterId={selfState.characterId}
-          party={partyState}
-          pendingInvite={pendingPartyInvite}
-          onlinePlayers={playersMeta}
-          approxServerNow={approxServerNow}
-          pickerOpen={partyPickerOpen}
-          topOffsetClass={settings.ui.characterHud ? 'top-[248px]' : 'top-4'}
-          onTogglePicker={() => setPartyPickerOpen((prev) => !prev)}
-          onClearInvite={() => setPendingPartyInvite(null)}
-          onNotify={(message) => setNotice(message)}
-          onHide={() => updateUiSettings({ partyPanel: false })}
-        />
+        <FloatingHudPanel
+          panelKey="partyPanel"
+          label="ปาร์ตี้"
+          anchorClass={`left-4 ${settings.ui.characterHud ? 'top-[258px]' : 'top-4'}`}
+          transformOrigin="top left"
+          layout={settings.hudLayout.partyPanel}
+          locked={settings.hudLocked}
+          onChangeLayout={updateHudLayout}
+        >
+          <PartyPanel
+            socket={socket}
+            selfCharacterId={selfState.characterId}
+            party={partyState}
+            pendingInvite={pendingPartyInvite}
+            onlinePlayers={playersMeta}
+            approxServerNow={approxServerNow}
+            pickerOpen={partyPickerOpen}
+            onTogglePicker={() => setPartyPickerOpen((prev) => !prev)}
+            onClearInvite={() => setPendingPartyInvite(null)}
+            onNotify={(message) => setNotice(message)}
+            onHide={() => updateUiSettings({ partyPanel: false })}
+          />
+        </FloatingHudPanel>
       )}
 
       {settings.ui.hudVisible && settings.ui.chatBox && (
-        <ChatBox
-          history={chatHistory}
-          inputRef={chatInputRef}
-          onFocusInput={stopKeyboardMovement}
-          onSendMessage={(text) => socket.emit('chat:send', { text })}
-          onHide={() => updateUiSettings({ chatBox: false })}
-        />
+        <FloatingHudPanel
+          panelKey="chatBox"
+          label="แชต"
+          anchorClass="bottom-4 left-4"
+          transformOrigin="bottom left"
+          layout={settings.hudLayout.chatBox}
+          locked={settings.hudLocked}
+          onChangeLayout={updateHudLayout}
+        >
+          <ChatBox
+            history={chatHistory}
+            inputRef={chatInputRef}
+            onFocusInput={stopKeyboardMovement}
+            onSendMessage={(text) => socket.emit('chat:send', { text })}
+            onHide={() => updateUiSettings({ chatBox: false })}
+          />
+        </FloatingHudPanel>
       )}
 
       {settings.ui.hudVisible && settings.ui.hotbar && (
-        <Hotbar
-          selfState={selfState}
-          localCast={localCast}
-          nowTick={nowTick}
-          approxServerNow={approxServerNow}
-          onTriggerSlot={triggerHotbarSlot}
-          onSetSlot={handleSetHotbarSlot}
-          onHide={() => updateUiSettings({ hotbar: false })}
-        />
+        <FloatingHudPanel
+          panelKey="hotbar"
+          label="แถบคีย์ลัด"
+          anchorClass="bottom-2.5 left-1/2"
+          centerX
+          transformOrigin="bottom center"
+          layout={settings.hudLayout.hotbar}
+          locked={settings.hudLocked}
+          onChangeLayout={updateHudLayout}
+        >
+          <Hotbar
+            selfState={selfState}
+            localCast={localCast}
+            nowTick={nowTick}
+            approxServerNow={approxServerNow}
+            onTriggerSlot={triggerHotbarSlot}
+            onSetSlot={handleSetHotbarSlot}
+            onHide={() => updateUiSettings({ hotbar: false })}
+          />
+        </FloatingHudPanel>
       )}
 
       {/* Optional Real-time FPS Badge */}
@@ -1787,10 +1919,26 @@ export function GameWorldScreen({
           onUpdateGraphics={updateGraphicsSettings}
           onApplyGraphicsPreset={applyGraphicsPreset}
           onUpdateUi={updateUiSettings}
+          onToggleHudLock={toggleHudLock}
+          onResetHudLayout={resetHudLayout}
           onResetAll={resetAllSettings}
           onChangeCharacter={onChangeCharacter}
           onLogout={onLogout}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {worldMapOpen && (
+        <WorldMapModal
+          socket={socket}
+          selfState={selfState}
+          playerPos={worldMapPlayerPos}
+          onAutoWalkTo={handleAutoWalkTo}
+          onOpenRiftDungeon={() => {
+            closeAllModals();
+            setRiftModalOpen(true);
+          }}
+          onClose={() => setWorldMapOpen(false)}
         />
       )}
 

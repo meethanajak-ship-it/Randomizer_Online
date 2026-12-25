@@ -30,6 +30,8 @@ interface SettingsModalProps {
   readonly onUpdateGraphics: (patch: Partial<GraphicsSettings>) => void;
   readonly onApplyGraphicsPreset: (preset: Exclude<GraphicsPreset, 'custom'>) => void;
   readonly onUpdateUi: (patch: Partial<UiVisibilitySettings>) => void;
+  readonly onToggleHudLock: () => void;
+  readonly onResetHudLayout: () => void;
   readonly onResetAll: () => void;
   readonly onChangeCharacter: () => void;
   readonly onLogout: () => void;
@@ -144,6 +146,8 @@ export function SettingsModal({
   onUpdateGraphics,
   onApplyGraphicsPreset,
   onUpdateUi,
+  onToggleHudLock,
+  onResetHudLayout,
   onResetAll,
   onChangeCharacter,
   onLogout,
@@ -430,6 +434,37 @@ export function SettingsModal({
               </div>
 
               {/* Detailed Graphics Switches */}
+              <div className="rounded-xl border border-cyan-400/40 bg-cyan-950/20 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black text-cyan-200">
+                    📐 ย้ายตำแหน่ง & ปรับขนาดช่อง UI อิสระ (Drag & Resize)
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    ชี้เมาส์บนช่อง UI ใดก็ได้แล้วลากแถบ <span className="text-cyan-300 font-bold">⋮⋮ ย้าย</span> (หรือ Alt+ลาก) และลากมุมขวาล่าง <span className="text-amber-300 font-bold">◢</span> / กด <span className="font-mono text-amber-200">− / +</span> เพื่อย่อ-ขยายขนาด (65%–145%)
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onToggleHudLock}
+                    className={`rounded-lg border px-3 py-1.5 text-[11px] font-black cursor-pointer ${
+                      settings.hudLocked
+                        ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                        : 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    {settings.hudLocked ? '🔒 ล็อกตำแหน่งอยู่ (กดเพื่อปลดล็อก)' : '🔓 กำลังเปิดให้ย้าย/ปรับขนาด'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onResetHudLayout}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-amber-400 hover:text-amber-200 cursor-pointer"
+                  >
+                    ↺ รีเซ็ตตำแหน่ง & ขนาด
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <ToggleRow
                   label="🌑 เงาเรียลไทม์ (Real-time Shadows)"
@@ -509,6 +544,37 @@ export function SettingsModal({
                     className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-black text-slate-950 hover:bg-emerald-400 cursor-pointer"
                   >
                     👁 แสดงทั้งหมด
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-cyan-400/40 bg-cyan-950/20 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black text-cyan-200">
+                    📐 ย้ายตำแหน่ง & ปรับขนาดช่อง UI อิสระ (Drag & Resize)
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    ชี้เมาส์บนช่อง UI ใดก็ได้แล้วลากแถบ <span className="text-cyan-300 font-bold">⋮⋮ ย้าย</span> (หรือ Alt+ลาก) และลากมุมขวาล่าง <span className="text-amber-300 font-bold">◢</span> / กด <span className="font-mono text-amber-200">− / +</span> เพื่อย่อ-ขยายขนาด (65%–145%)
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onToggleHudLock}
+                    className={`rounded-lg border px-3 py-1.5 text-[11px] font-black cursor-pointer ${
+                      settings.hudLocked
+                        ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                        : 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    {settings.hudLocked ? '🔒 ล็อกตำแหน่งอยู่ (กดเพื่อปลดล็อก)' : '🔓 กำลังเปิดให้ย้าย/ปรับขนาด'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onResetHudLayout}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-amber-400 hover:text-amber-200 cursor-pointer"
+                  >
+                    ↺ รีเซ็ตตำแหน่ง & ขนาด
                   </button>
                 </div>
               </div>
@@ -657,9 +723,10 @@ export function SettingsModal({
         {tab !== 'account' && (
           <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-400">
             <span>
-              คีย์ลัด: <strong className="text-cyan-300">O</strong> เปิด/ปิดตั้งค่า •{' '}
-              <strong className="text-cyan-300">F9</strong> ซ่อน/แสดง UI ทั้งหมด •{' '}
-              <strong className="text-cyan-300">M</strong> ปิด/เปิดเสียง
+              คีย์ลัด: <strong className="text-amber-300">M</strong> แผนที่โลก •{' '}
+              <strong className="text-cyan-300">O</strong> ตั้งค่า •{' '}
+              <strong className="text-cyan-300">F9</strong> ซ่อน UI •{' '}
+              <strong className="text-cyan-300">N</strong> ปิด/เปิดเสียง
             </span>
             <button
               type="button"

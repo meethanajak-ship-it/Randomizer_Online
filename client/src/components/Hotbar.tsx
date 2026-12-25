@@ -189,7 +189,7 @@ export function Hotbar({
   };
 
   return (
-    <section className="pointer-events-auto absolute bottom-2.5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
+    <section className="flex flex-col items-center gap-1.5">
       {/* Compact Cast Bar */}
       {localCast && (
         <div className="w-60 rounded-lg border border-fuchsia-400/70 bg-slate-950/90 backdrop-blur-md px-2.5 py-1.5 shadow-[0_0_20px_rgba(217,70,239,0.4)]">
@@ -461,7 +461,7 @@ export function Hotbar({
 
       {/* Ultra-slim key hint */}
       <div className="hidden md:block rounded-lg bg-slate-950/65 px-2.5 py-0.5 text-[10px] text-slate-400">
-        1–9 คีย์ลัด • J อาชีพ • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • O ตั้งค่า • F9 ซ่อน UI
+        1–9 คีย์ลัด • M แผนที่โลก • J อาชีพ • Q เควส • E เก็บของ • F NPC/วาร์ป • C สเตตัส • K สกิล • I กระเป๋า • O ตั้งค่า • F9 ซ่อน UI
       </div>
     </section>
   );

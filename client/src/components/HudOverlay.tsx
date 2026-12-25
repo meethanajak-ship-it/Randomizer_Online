@@ -21,8 +21,14 @@ import type {
   WorldAnnouncement,
 } from '@game/shared';
 import type { DayNightMode } from '../game/GameEngine';
-import type { UiPanelKey, UiVisibilitySettings } from '../lib/settings';
+import type {
+  HudLayoutMap,
+  HudPanelLayout,
+  UiPanelKey,
+  UiVisibilitySettings,
+} from '../lib/settings';
 import { FieldEventBanner } from './FieldEventBanner';
+import { FloatingHudPanel } from './FloatingHudPanel';
 import { PixelAvatar } from './PixelAvatar';
 
 export interface TargetMonsterInfo {
@@ -42,6 +48,8 @@ export interface LevelUpBannerState {
 interface HudOverlayProps {
   readonly selfState: SelfState;
   readonly ui: UiVisibilitySettings;
+  readonly hudLayout: HudLayoutMap;
+  readonly hudLocked: boolean;
   readonly onlineInMap: number;
   readonly monsterCount: number;
   readonly dayNight: DayNightMode;
@@ -53,6 +61,9 @@ interface HudOverlayProps {
   readonly levelUpBanner: LevelUpBannerState | null;
   readonly selectedMonster: TargetMonsterInfo | null;
   readonly notice: string | null;
+  readonly onUpdateHudLayout: (panel: UiPanelKey, next: HudPanelLayout) => void;
+  readonly onToggleHudLock: () => void;
+  readonly onOpenWorldMap: () => void;
   readonly onToggleDayNight: () => void;
   readonly onToggleMute: () => void;
   readonly onOpenSettings: () => void;
@@ -90,6 +101,8 @@ const MUTATION_BADGE_CLASS: Readonly<Record<Exclude<MutationType, 'none'>, strin
 export function HudOverlay({
   selfState,
   ui,
+  hudLayout,
+  hudLocked,
   onlineInMap,
   monsterCount,
   dayNight,
@@ -101,6 +114,9 @@ export function HudOverlay({
   levelUpBanner,
   selectedMonster,
   notice,
+  onUpdateHudLayout,
+  onToggleHudLock,
+  onOpenWorldMap,
   onToggleDayNight,
   onToggleMute,
   onOpenSettings,
@@ -156,17 +172,26 @@ export function HudOverlay({
 
   return (
     <>
-      {/* Top-Center: Safe Zone Banner OR Chaos Field Shift Banner + Target Frame */}
-      <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-md px-4">
-        {ui.hudVisible && ui.fieldBanner && map.id !== 'chaos_rift_arena' && (
-          <div className="relative pointer-events-auto">
+      {/* Top-Center: Safe Zone Banner OR Chaos Field Shift Banner (Draggable & Resizable) */}
+      {ui.hudVisible && ui.fieldBanner && map.id !== 'chaos_rift_arena' && (
+        <FloatingHudPanel
+          panelKey="fieldBanner"
+          label="แบนเนอร์แมป"
+          anchorClass="top-4 left-1/2"
+          centerX
+          transformOrigin="top center"
+          layout={hudLayout.fieldBanner}
+          locked={hudLocked}
+          onChangeLayout={onUpdateHudLayout}
+        >
+          <div className="relative">
             {map.safeZone ? (
-              <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md pl-4 pr-8 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)]">
+              <div className="rounded-2xl border border-emerald-400/60 bg-slate-950/85 backdrop-blur-md pl-4 pr-8 py-2 text-center shadow-[0_0_24px_rgba(16,185,129,0.28)] whitespace-nowrap">
                 <div className="text-xs font-black text-emerald-300 tracking-wide">
                   🛡️ {map.nameTh ?? map.name} — เขตเมืองปลอดภัย (Safe Zone)
                 </div>
                 <div className="text-[10px] text-slate-300 mt-0.5">
-                  ห้ามมอนสเตอร์เข้า • ฟื้นฟู HP/SP ไว 3× • เดินออกประตูทิศเหนือไปล่ามอนสเตอร์นอกเมือง
+                  ห้ามมอนสเตอร์เข้า • ฟื้นฟู HP/SP ไว 3× • เดินออกประตูเหนือไปล่ามอน หรือกด [M] เปิดแผนที่โลก
                 </div>
               </div>
             ) : (
@@ -187,9 +212,13 @@ export function HudOverlay({
               ✕
             </button>
           </div>
-        )}
+        </FloatingHudPanel>
+      )}
 
-        {selectedMonster && (() => {
+      {/* Target Monster Bar */}
+      {selectedMonster && (
+      <div className="pointer-events-none absolute top-[82px] left-1/2 z-20 -translate-x-1/2 flex flex-col items-center w-full max-w-md px-4">
+        {(() => {
           const monDef = MONSTERS[selectedMonster.monsterId];
           const isWorldBoss = monDef.tier === 'boss';
           const isMiniBoss = monDef.tier === 'miniboss';
@@ -252,6 +281,7 @@ export function HudOverlay({
           );
         })()}
       </div>
+      )}
 
       {/* Map-Wide Boss / Server-Wide Legendary Announcement Banner */}
       {worldAnnouncement && (
@@ -295,9 +325,18 @@ export function HudOverlay({
         </div>
       )}
 
-      {/* Top-Left Character HUD */}
+      {/* Top-Left Character HUD (Draggable & Resizable) */}
       {ui.hudVisible && ui.characterHud && (
-      <aside className="pointer-events-auto absolute top-4 left-4 z-20 w-72 rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md p-3.5 shadow-xl">
+      <FloatingHudPanel
+        panelKey="characterHud"
+        label="ตัวละคร"
+        anchorClass="top-4 left-4"
+        transformOrigin="top left"
+        layout={hudLayout.characterHud}
+        locked={hudLocked}
+        onChangeLayout={onUpdateHudLayout}
+      >
+      <aside className="w-72 rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md p-3.5 shadow-xl">
         <div className="flex items-center gap-3">
           <div
             className="rounded-xl p-1.5 border border-white/10 shrink-0"
@@ -483,11 +522,20 @@ export function HudOverlay({
           </button>
         </div>
       </aside>
+      </FloatingHudPanel>
       )}
 
-      {/* Top-Right Map Info, Audio, Day/Night, Settings & Actions */}
-      <aside className="pointer-events-auto absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
-        {ui.hudVisible && ui.topRightBar && (
+      {/* Top-Right Map Info, World Map, Audio, Day/Night, Settings & Actions (Draggable & Resizable) */}
+      {ui.hudVisible && ui.topRightBar && (
+      <FloatingHudPanel
+        panelKey="topRightBar"
+        label="แถบแผนที่และเมนู"
+        anchorClass="top-4 right-4"
+        transformOrigin="top right"
+        layout={hudLayout.topRightBar}
+        locked={hudLocked}
+        onChangeLayout={onUpdateHudLayout}
+      >
         <div className="rounded-2xl border border-slate-700/80 bg-slate-950/80 backdrop-blur-md px-3.5 py-2.5 shadow-xl flex items-center gap-2 flex-wrap justify-end">
           <div className="text-right">
             <div className="text-xs font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300">
@@ -505,14 +553,19 @@ export function HudOverlay({
                 </>
               )}
             </div>
-            <div className="mt-1 hidden lg:flex items-center justify-end gap-1 text-[9px]">
+            <button
+              type="button"
+              onClick={onOpenWorldMap}
+              title="คลิกเพื่อเปิดแผนที่โลก (World Map) [M]"
+              className="mt-1 hidden lg:inline-flex items-center justify-end gap-1 text-[9px] hover:brightness-125 transition cursor-pointer"
+            >
               {OVERWORLD_MAP_IDS.map((mid, idx) => (
                 <span key={mid} className="inline-flex items-center gap-1">
                   <span
                     className={`rounded px-1.5 py-0.2 font-bold ${
                       mid === map.id
                         ? 'bg-cyan-500/30 border border-cyan-400/70 text-cyan-200'
-                        : 'text-slate-500'
+                        : 'text-slate-400 hover:text-amber-200'
                     }`}
                   >
                     {WORLD_ROUTE_SHORT[mid]}
@@ -520,8 +573,17 @@ export function HudOverlay({
                   {idx < OVERWORLD_MAP_IDS.length - 1 && <span className="text-slate-600">→</span>}
                 </span>
               ))}
-            </div>
+            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenWorldMap}
+            title="เปิดแผนที่โลก & เส้นทางเดินไปแมปอื่น [M]"
+            className="rounded-xl border border-amber-400/70 bg-amber-500/20 px-2.5 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/35 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+          >
+            🗺️ แผนที่ [M]
+          </button>
 
           {selfState.isGm && onToggleGmTools && (
             <button
@@ -532,6 +594,19 @@ export function HudOverlay({
               👑 GM
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onToggleHudLock}
+            title={hudLocked ? 'ปลดล็อกเพื่อลากย้ายและย่อ/ขยายช่อง UI' : 'ล็อกตำแหน่งและขนาดช่อง UI'}
+            className={`rounded-xl border px-2 py-1.5 text-xs font-bold transition cursor-pointer ${
+              hudLocked
+                ? 'border-amber-400/55 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                : 'border-emerald-400/55 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+            }`}
+          >
+            {hudLocked ? '🔒' : '🔓'}
+          </button>
 
           <button
             type="button"
@@ -555,7 +630,7 @@ export function HudOverlay({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'เปิดเสียง SFX' : 'ปิดเสียง SFX'}
-            title="เปิด/ปิดเสียง SFX [M]"
+            title="เปิด/ปิดเสียง SFX [N]"
             className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
               muted
                 ? 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
@@ -601,14 +676,14 @@ export function HudOverlay({
             ✕
           </button>
         </div>
-        )}
+      </FloatingHudPanel>
+      )}
 
-        {notice && (
-          <div className="rounded-xl border border-amber-400/50 bg-slate-950/90 px-3.5 py-2 text-xs font-semibold text-amber-200 shadow-lg">
-            {notice}
-          </div>
-        )}
-      </aside>
+      {notice && (
+        <div className="pointer-events-none fixed top-20 right-4 z-30 rounded-xl border border-amber-400/50 bg-slate-950/90 px-3.5 py-2 text-xs font-semibold text-amber-200 shadow-lg">
+          {notice}
+        </div>
+      )}
 
       {/* Death / Respawn Modal */}
       {selfState.hp <= 0 && (
